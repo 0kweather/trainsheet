@@ -3120,28 +3120,50 @@ export const talgoBusiness = (c) => talgoCar(c, "business");
 export const talgoLounge = (c) => talgoCar(c, "lounge");
 export const talgoBistro = (c) => talgoCar(c, "bistro");
 export const talgoBag = (c) => talgoCar(c, "bag");
-// The cab car: a blunt cream nose under a raked windshield and an evergreen
-// cap that rounds back over the cab roof (the headlights in a box on its
-// brow); the cab door and a louvered grille behind it, then a short
-// passenger end with two windows.
+// The end car (Talgo America, Series 8 brochure): a combined cab and
+// auxiliary power car, 48 ft 9.5 in long and 11 ft 10 in tall at the cab,
+// with no passenger space; behind the cab the head-end-power equipment
+// section. From photographs (7910 "Mt. Bachelor" at King Street Station,
+// "Mt. Jefferson" at a platform, a set leading in Vancouver): a blunt cream
+// nose, one wide raked windshield under the brow of a big evergreen fairing
+// that rounds up over the nose to the full height, covers the cab roof and
+// slopes back in one long wedge to the ordinary roofline about 60% down the
+// car; two headlights in a box on the brow, a twin-lamp pod low on the
+// nose. The cab side window and a cab door without glass; then the power
+// section: two tall narrow equipment doors with long grab irons, a bank of
+// louvers high on the side, a small access hatch toward the rear, plain cream
+// otherwise, two low equipment boxes on the roof behind the fairing. The
+// chocolate-brown slash comes to a point low at the nose and rises the whole
+// length of the car to fill the coaches' window band at the joint, over a
+// cream line and the evergreen band along the bottom; the skirt under the
+// nose brown.
 export function talgoCab(c) {
-  const { L } = c, sill = TALGO_SILL, top = 11.8;
-  const d = poly([[2.2, sill], [L - 0.5, sill], [L - 0.5, TALGO_ROOF - 1.1], ["q", L - 0.5, TALGO_ROOF, L - 1.6, TALGO_ROOF], [24, TALGO_ROOF],
-    ["q", 21.5, top, 18.5, top], [6.2, top], ["q", 3.4, top, 2.6, 10.4], [1.4, 7.4], ["q", 0.9, 6.3, 0.9, 4.6], ["q", 0.9, sill, 2.2, sill]]);
+  const { L } = c, sill = TALGO_SILL, top = 11.8, R = TALGO_ROOF;
+  const d = poly([[1.6, sill], [L - 0.5, sill], [L - 0.5, R - 1.1], ["q", L - 0.5, R, L - 1.6, R], [30, R], ["q", 28.6, R, 27.2, R + 0.1],
+    [16, top - 0.2], ["q", 14.2, top, 12, top], [4.6, top], ["q", 2.6, top, 2.2, 10.5], [1.15, 7.3], ["q", 0.85, 6.6, 0.85, 5.6], [0.85, 3.6], ["q", 0.85, sill, 1.6, sill]]);
   let s = talgoJoint(L) + truck(9.6, { wb: 8.5, d: 36, top: sill });
-  s += path(poly([[2.2, sill], [1.0, 3.8], [1.0, 1.4], [6.4, 1.4], [6.4, sill]]), TALGO.skirt) + pilot(1.0, sill);
+  s += path(poly([[1.6, sill], [0.9, 2.2], [1.2, 1.2], [3.9, 1.2], [3.9, sill]]), TALGO.brown) + rect(0, 1.55, 1.3, 0.5, C.black, 0, 'rx="0.15"');
   s += rect(15, 1.6, L - 21, 1.0, "currentColor", 0, 'opacity="0.7" rx="0.2"');
-  let liv = rect(0, 0, L, 13, TALGO.cream) + rect(0, sill, L, 1.7, TALGO.green);
-  liv += path(`M3.6 ${sill}L${L + 1} ${sill}L${L + 1} 8.07L32 8.07L28 5.3L10 ${sill + 1.9}Z`, TALGO.brown);
-  liv += path(`M0 ${top + 1}L0 10.2L2.6 10.2Q5 10.4 8 10.6L26 10.6Q24 ${TALGO_ROOF} 24 ${top + 1}Z`, TALGO.green);
-  liv += path(poly([[1.55, 7.6], [2.75, 10.1], [5.4, 10.1], [5.4, 7.6]]), C.black) + path(poly([[1.85, 7.85], [2.85, 9.85], [5.1, 9.85], [5.1, 7.85]]), C.glass);
-  liv += rect(4.0, 10.75, 2.6, 0.75, "#2a2d31", 0, 'rx="0.2"') + rect(4.4, 10.9, 0.7, 0.45, "#f5ecc8") + rect(5.5, 10.9, 0.7, 0.45, "#f5ecc8");
+  // Cream, the roof's light edge, the evergreen band and a cream line along the bottom, the slash rising from the nose.
+  let liv = rect(0, 0, L, 13, TALGO.cream) + rect(0, R - 0.9, L, 1.2, "#e2dccb") + rect(0, 0, L, 4.3, TALGO.green);
+  liv += path(`M4 4.4L${L + 1} ${(8.07 + (8.07 - 4.4) / (L - 4)).toFixed(2)}L${L + 1} 4.52Z`, TALGO.brown);
+  // The evergreen fairing: down to the windshield's top and the cab window's, its lower edge one long diagonal back to the roof.
+  liv += path(`M-1 ${top + 1}L-1 10.3L5.85 10.3Q6 10.05 6.3 10.05L8.7 10.05Q9.6 10.05 11.8 9.35L29 ${R}L29 ${top + 1}Z`, TALGO.green);
   s += path(d, TALGO.cream) + clipped(d, liv);
-  s += win(6.2, 7.8, 1.9, 1.9, 0.3) + door(8.8, sill + 0.15, 2.2, 7.2, { glassY: 0.6, glassH: 0.25 });
-  s += rect(12.4, 5.2, 3.4, 4.6, "rgba(20,22,25,0.45)", 0.4) + slats(12.4, 5.2, 3.4, 4.6, 0.3, "rgba(255,255,255,0.22)");
-  for (const x of [34.5, 39.6]) s += win(x, 5.0, 3.6, 2.55, 0.35);
-  s += door(30.6, sill + 0.15, 2.4, 6.4, { glassY: 0.5, glassH: 0.38, grabs: false });
-  s += rect(8.6, top - 0.05, 1.2, 0.35, "currentColor") + rect(14, top - 0.05, 6, 0.3, C.steelDark, 0.4, 'rx="0.15"');
+  // The windshield in its black frame; the headlight box on the brow; the low headlights.
+  s += path(poly([[1.2, 7.3], [2.45, 10.3], [5.6, 10.3], [5.6, 7.3]]), C.black) + path(poly([[1.55, 7.55], [2.6, 10.05], [5.35, 10.05], [5.35, 7.55]]), C.glass);
+  s += rect(2.85, 10.55, 1.8, 0.72, "#d4d6d8", 0.4, 'rx="0.12"') + rect(3.0, 10.68, 0.65, 0.46, "#f5ecc8") + rect(3.85, 10.68, 0.65, 0.46, "#f5ecc8");
+  s += rect(0.95, 5.35, 1.6, 0.62, "#2a2d31", 0, 'rx="0.2"') + rect(1.15, 5.47, 0.5, 0.38, "#f5ecc8") + rect(1.85, 5.47, 0.5, 0.38, "#f5ecc8");
+  // Cab: the side window, the door (no glass).
+  s += win(6.3, 7.7, 2.0, 2.2, 0.3) + door(9.3, sill + 0.15, 2.2, 6.45, { glass: false });
+  // Power section: the two equipment doors and their long grab irons, the louvers, the access hatch.
+  for (const x of [16.0, 17.7]) s += door(x, sill + 0.5, 1.3, 6.6, { glass: false, grabs: false });
+  s += line(15.7, sill + 1.2, 15.7, sill + 6.4, "currentColor", 0.6) + line(19.3, sill + 1.2, 19.3, sill + 6.4, "currentColor", 0.6);
+  s += rect(20.2, 6.6, 3.8, 2.6, "#2b2f33", 0.4, 'rx="0.1"') + slats(20.2, 6.6, 3.8, 2.6, 0.3, "#121417");
+  s += rect(34.5, 7.4, 1.1, 1.5, "rgba(0,0,0,0.06)", 0.5, 'rx="0.1"');
+  // Roof: a dome on the cab, two equipment boxes behind the fairing.
+  s += rect(7.4, top - 0.05, 1.4, 0.3, "currentColor", 0, 'rx="0.12"');
+  for (const [x, w] of [[31.0, 5.0], [38.5, 5.5]]) s += rect(x, R - 0.1, w, 0.55, TALGO.cream, 0.4, 'rx="0.2"') + slats(x + 0.4, R + 0.05, w - 0.8, 0.3, 0.35, "rgba(0,0,0,0.25)");
   return s + outlineOf(d);
 }
 
