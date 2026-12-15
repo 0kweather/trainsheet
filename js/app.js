@@ -4022,11 +4022,11 @@ const AMENITY_ICON = {
 const AMENITIES = [
   ["dining", "Dining car", ["superlinerDiner", "viewlinerDiner", "buddDiner", "renaissanceDiner"]],
   // Every Acela has a café car (its cars are drawn as one type).
-  ["cafe", "Café", ["amfleetCafe", "superlinerLounge", "skyline", "acelaCoach"]],
+  ["cafe", "Café", ["amfleetCafe", "superlinerLounge", "skyline", "acelaCoach", "legacyAcelaCoach"]],
   ["sleepers", "Sleeping cars", ["superlinerSleeper", "viewlinerSleeper", "buddSleeper", "renaissanceSleeper"]],
   ["lounge", "Lounge with a view", ["superlinerLounge", "skyline", "parkCar"]],
-  ["first", "First class", ["acelaCoach"]],
-  ["business", "Business class", ["amfleetBusiness", "acelaCoach"]],
+  ["first", "First class", ["acelaCoach", "legacyAcelaCoach"]],
+  ["business", "Business class", ["amfleetBusiness", "acelaCoach", "legacyAcelaCoach"]],
   ["autos", "Your car rides along", ["autorack"]],
 ];
 const onBoardFor = (t) => { const c = consistOf(t); return c ? onBoard(c) : ""; };

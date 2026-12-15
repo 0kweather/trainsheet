@@ -149,6 +149,7 @@ const TYPES = {
   alp46: { name: "ALP-46 electric locomotive", kind: "electric", pan: true },
   alp45: { name: "ALP-45DP dual-mode locomotive", kind: "diesel", pan: true },
   acelaPower: { name: "Avelia Liberty power car", kind: "electric", pan: true, paint: "#e6eaee" },
+  legacyAcelaPower: { name: "Acela Express power car", kind: "electric", pan: true, paint: "#e6eaee" },
   genesis: { name: "P42 Genesis locomotive", kind: "diesel" },
   p40: { name: "P40DC Genesis locomotive", kind: "diesel" },
   alc42: { name: "ALC-42 Charger locomotive", kind: "diesel" },
@@ -208,6 +209,7 @@ const TYPES = {
   singleCab: { name: "Single-level cab car", kind: "coach", cab: true },
   single: { name: "Single-level coach", kind: "coach" },
   acelaCoach: { name: "Avelia Liberty coach", kind: "coach" },
+  legacyAcelaCoach: { name: "Acela Express coach", kind: "coach" },
   amfleet: { name: "Amfleet I coach", kind: "coach" },
   amfleet2: { name: "Amfleet II coach", kind: "coach" },
   amfleetBusiness: { name: "Amfleet I business class car", kind: "coach" },
@@ -426,9 +428,16 @@ const AIRO_SET = set("ALC-42E or SC-44 Charger with a six-car Airo trainset",
   ["alc42e", 1], ["airoBusiness", 1], ["airoCafe", 1], ["airoCoach", 3], ["airoCab", 1]);
 const TALGO_SET = set("SC-44 Charger with a Talgo Series 8 trainset, 13 cars (some trains Amfleet coaches)",
   ["charger", 1], ["talgoBag", 1], ["talgoBusiness", 2], ["talgoLounge", 1], ["talgoBistro", 1], ["talgo", 7], ["talgoCab", 1]);
+// Acela: as of December 2026 weekday trains 2150 and 2152 (northbound) and
+// 2167 and 2171 (southbound) are scheduled with the original Acela Express
+// equipment, a power car at each end of six coaches. Every other Acela,
+// including one with no train number, is an Avelia Liberty here.
+const ACELA_LEGACY = new Set(["2150", "2152", "2167", "2171"]);
+const LEGACY_ACELA_SET = set("Original Acela Express trainset",
+  ["legacyAcelaPower", 1], ["legacyAcelaCoach", 6], ["legacyAcelaPower", 1]);
 
 const AMTRAK = {
-  "Acela": set("Avelia Liberty trainset (some trips still use the original Acela Express)", ["acelaPower", 1], ["acelaCoach", 9], ["acelaPower", 1]),
+  "Acela": set("Avelia Liberty trainset", ["acelaPower", 1], ["acelaCoach", 9], ["acelaPower", 1]),
   "Northeast Regional": set("ACS-64 locomotive with an Amfleet business class car, cafe and coaches (diesel south of Washington)", ["acs64", 1], ["amfleetBusiness", 1], ["amfleetCafe", 1], ["amfleet", 6]),
   "Keystone": set("ACS-64 locomotive with Amfleet coaches and a Metroliner cab car", ["acs64", 1], ["amfleet", 4], ["metrolinerCab", 1]),
   "Empire Service": EMPIRE, "Adirondack": EMPIRE, "Maple Leaf": EMPIRE,
@@ -534,6 +543,7 @@ function typicalFor(t, reported) {
   switch (t.agency) {
     case "amtrak":
       if (t.route === "Amtrak Cascades" && CASCADES_AIRO.has(String(t.number))) return AIRO_SET;
+      if (t.route === "Acela" && ACELA_LEGACY.has(String(t.number))) return LEGACY_ACELA_SET;
       return AMTRAK[t.route] || set("Locomotive with coaches", ["genesis", 1], ["amfleet", 5]);
     // The Maple Leaf, on VIA's timetable too, is Amtrak's train in Amtrak's colors.
     case "via": return t.route === "Maple Leaf" ? { ...AMTRAK["Maple Leaf"], agency: "amtrak" } : VIA[t.route] || VIA.Corridor;
