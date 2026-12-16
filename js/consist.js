@@ -555,7 +555,7 @@ function typicalFor(t, reported) {
         : /Montauk|Greenport|Oyster Bay/.test(t.route || "") || /Port Jefferson|Oyster Bay|Montauk|Greenport|Speonk/.test(dest);
       return diesel
         ? set("DE30AC or DM30AC locomotive with C3 bi-levels", ["de30ac", 1], ["c3", 4], ["c3Cab", 1])
-        : set("M7 or M9 electric cars, usually 6 to 12", [reported === "m9" ? "m9" : "m7", 8]);
+        : set(`${reported === "m9" ? "M9" : reported === "m7" ? "M7" : "M7 or M9"} electric cars, usually 6 to 12`, [reported === "m9" ? "m9" : "m7", 8]);
     }
     case "mnr":
       // The new SC-42DM Chargers run the Hudson Line to Poughkeepsie; the
@@ -596,7 +596,9 @@ function typicalFor(t, reported) {
         ? set(`${name} locomotive with MultiLevel coaches (or Kawasaki bi-levels, or MARC II single-level cars)`, [loco, 1], ["multilevel", 3], ["multilevelCab", 1])
         : set(`${name} locomotive with MultiLevel coaches${/Brunswick/i.test(route) ? " (some trains MARC II single-level cars)" : ""}`, [loco, 1], ["multilevel", 4], ["multilevelCab", 1]);
     }
-    case "septa": return set("Silverliner IV or V cars, usually 2 to 6", ["silverliner4", 4]);
+    case "septa": return reported === "silverliner5"
+      ? set("Silverliner V cars, usually 2 to 6", ["silverliner5", 4])
+      : set("Silverliner IV cars, usually 2 to 6", ["silverliner4", 4]);
     // NJ Transit by line (Wikipedia, "NJ Transit Rail Operations", 2026;
     // photographs 2025-26). Electric lines: an ALP-46 with MultiLevels, some
     // trains Arrow III cars; the Princeton shuttle one or two single Arrow
@@ -619,7 +621,7 @@ function typicalFor(t, reported) {
       if (/Raritan|Atlantic City/.test(r) || /Bay Head/.test(dest) || (/Montclair/.test(r) && /Hackettstown|Mount Olive|Lake Hopatcong|Netcong|Dover/.test(dest))) {
         return set(`${name} locomotive with MultiLevel coaches and a cab car`, [loco, 1], ["multilevel", 4], ["multilevelCab", 1]);
       }
-      if (/Gladstone/.test(r)) return set("Arrow III electric cars (some trains an ALP-46 with MultiLevels)", ["arrow3", 4]);
+      if (/Gladstone/.test(r) || reported === "arrow3" || reported === "arrow3Single") return set("Arrow III electric cars (some trains an ALP-46 with MultiLevels)", ["arrow3", 4]);
       return set("ALP-46 electric locomotive with MultiLevel coaches and a cab car (some trains Arrow III cars)", ["alp46", 1], ["multilevel", 5], ["multilevelCab", 1]);
     }
     // Metra's diesel lines, each with the locomotives it mostly runs
@@ -654,12 +656,12 @@ function typicalFor(t, reported) {
       : set("Stadler KISS electric trainset", ["kissCab", 1], ["kiss", 5], ["kissCab", 1]);
     case "smart": return set("Nippon Sharyo diesel railcars", ["smartDmu", 2]);
     // Arrow (San Bernardino–Redlands, trains 38xx): Stadler FLIRT railcars.
-    case "metrolink": return /^38\d\d$/.test(t.number || "") || /Redlands/.test(dest)
+    case "metrolink": return /^38\d\d$/.test(t.number || "") || /Redlands|Arrow/.test(dest) || /Arrow/.test(t.route || "")
       ? set("Stadler FLIRT railcar", ["flirtCar", 1], ["flirtPower", 1], ["flirtCar", 1])
       : set("F125 locomotive with bi-level coaches", ["f125", 1], ["bilevel", 4], ["bilevelCab", 1]);
     // Most GO trains run 12 cars (11 coaches and a cab car) behind an
     // MP40PH-3C or MP54AC; the reported locomotive picks which.
-    case "go": return set("MP54AC or MP40PH-3C locomotive with BiLevel coaches and a cab car, usually 12 cars",
+    case "go": return set(`${reported === "mp40" ? "MP40PH-3C" : reported === "mp54ac" ? "MP54AC" : "MP54AC or MP40PH-3C"} locomotive with BiLevel coaches and a cab car, usually 12 cars`,
       [reported === "mp40" ? "mp40" : "mp54ac", 1], ["bilevel", 11], [reported === "goOldCab" ? "goOldCab" : "bilevelCab", 1]);
     // CT Rail: both lines run push-pull sets, a P40DC (some trains a
     // GP40-3H) with Mafersa coaches and a cab car; Shore Line East went back
@@ -781,6 +783,33 @@ function typicalFor(t, reported) {
     }
     default: return TYPICAL[t.agency]?.(t, reported) || null;
   }
+}
+
+// The other trainsets a line runs besides its typical one, as sample
+// trains that select them (by number, destination, or a reported car type):
+// a line's page draws every one. Alternatives a feed reports car by car
+// (an MBTA single-level set, a MARC II set) are picked up there from the
+// trains running now; these are the ones no running train may be showing.
+export function lineVariantSamples(agency, route) {
+  const r = route || "";
+  if (agency === "amtrak" && r === "Acela") return [{ key: "legacy", number: [...ACELA_LEGACY][0] }];
+  if (agency === "amtrak" && r === "Amtrak Cascades") return [{ key: "airo", number: [...CASCADES_AIRO][0] }];
+  if (agency === "lirr" && /Port Jefferson/.test(r)) return [{ key: "diesel", destination: "Port Jefferson" }, { key: "m9", reported: "m9" }];
+  if (agency === "lirr" && !/Montauk|Greenport|Oyster Bay/.test(r)) return [{ key: "m9", reported: "m9" }];
+  if (agency === "mnr" && /Hudson/.test(r)) return [{ key: "poughkeepsie", destination: "Poughkeepsie" }];
+  if (agency === "mnr" && /Harlem/.test(r)) return [{ key: "wassaic", destination: "Wassaic" }];
+  if (agency === "mbta") return [{ key: "single", reported: "single" }];
+  if (agency === "marc" && /Penn/i.test(r)) return [{ key: "multilevel", reported: "multilevel" }];
+  if (agency === "marc") return [{ key: "marcii", reported: "marcII" }];
+  if (agency === "septa") return [{ key: "silverliner5", reported: "silverliner5" }];
+  if (agency === "njt" && /Coast/.test(r)) return [{ key: "shuttle", number: "4301" }];
+  if (agency === "njt" && /Montclair/.test(r)) return [{ key: "diesel", destination: "Hackettstown" }];
+  if (agency === "njt" && !/Princeton|Pascack|Port Jervis|Main\/Bergen|Raritan|Atlantic City|Gladstone|Coast/.test(r)) return [{ key: "arrow", reported: "arrow3" }];
+  if (agency === "go") return [{ key: "mp40", reported: "mp40" }];
+  if (agency === "sounder") return [{ key: "mp40", reported: "mp40" }];
+  if (agency === "ace") return [{ key: "f40", reported: "f40c" }];
+  if (agency === "exo" && /J[ée]r[ôo]me/.test(r)) return [{ key: "crrc", reported: "crrcBilevel" }];
+  return [];
 }
 
 // { cars: [{ number, type }], complete, typical, summary, note } or null.

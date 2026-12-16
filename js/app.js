@@ -8,7 +8,7 @@ import { trainNotices, stationNotices } from "./notices.js?v=dev";
 import { loadDisruptions, aboutLine } from "./disruptions.js?v=dev";
 import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
-import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
+import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, lineVariantSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
 
@@ -3996,14 +3996,15 @@ const idToken = (s) => String(s).replace(/[^A-Za-z0-9]/g, "x");
 // opens a card about its model under the drawing; the card leads to the
 // model's full page. The drawing's ids come from the train's, so the same
 // train drawn again gives the same markup (and the page keeps the drawing).
-function consistSection(t) {
+function consistSection(t, label = null) {
   const c = consistOf(t);
   if (!c) return "";
   const a = AGENCIES[t.agency];
   const open = state.car?.id === t.id ? state.car.i : null;
   let strip = consistHtml(c, a.color, `tsc_${idToken(t.id)}`);
   if (open != null) strip = strip.replace(`data-car="${open}" `, `data-car="${open}" aria-pressed="true" `);
-  return `<div class="consist">
+  return `<div class="consist" data-consist-train="${esc(t.id)}">
+    ${label ? `<div class="consist-label">${esc(label)}</div>` : ""}
     <div class="consist-strip${open != null ? " has-open" : ""}">${strip}</div>
     ${open != null ? modelCard(t, c, open) : ""}</div>`;
 }
@@ -4900,6 +4901,29 @@ function rrSection(key, title, count, body) {
 const fleetTrain = (id, route, number) => ({ id: `fleet:${id}:${route || ""}:${number || ""}`, agency: id, route: route || null,
   number: null, fleet: true, backLabel: state.line || AGENCIES[id].name, cars: number ? { numbers: [number], complete: false } : null, stops: null });
 
+// Every trainset that runs on a line, as stand-in trains to draw: its
+// typical set, the other sets consist.js knows it runs (the legacy Acelas,
+// the Cascades Airos), and any different set a train running now is
+// showing. Sets are told apart by the car types in them, not their length,
+// so a five- and a six-coach version of one set draw once.
+function lineVariants(id, name, trains) {
+  const seen = new Set(), out = [];
+  const add = (t) => {
+    const c = consistOf(t);
+    if (!c) return;
+    const key = [...new Set(c.cars.map((car) => car.type?.key || "?"))].join("|");
+    if (!seen.has(key)) { seen.add(key); out.push(t); }
+  };
+  add(fleetTrain(id, name));
+  for (const s of lineVariantSamples(id, name)) {
+    add({ ...fleetTrain(id, name), id: `fleet:${id}:${name}:${s.key}`, number: s.number || null,
+      destination: s.destination || null,
+      cars: s.reported ? { numbers: [null], types: [s.reported], complete: false } : null });
+  }
+  for (const t of trains) add({ ...t, id: `fleet:${id}:${name}:run:${t.id}`, fleet: true, backLabel: name });
+  return out.slice(0, 6);
+}
+
 // The model page for a car tapped in a page's fleet.
 function fleetModelPage(id, el) {
   // A car seen on a running train is drawn from that train, while it runs.
@@ -5091,13 +5115,16 @@ function quietCard(id) {
   </div>`;
 }
 
-// A line's page: how its trains are doing, its typical train and its stations in order.
+// A line's page: how its trains are doing, every trainset that runs on
+// it and its stations in order.
 function renderLine() {
   const id = state.railroad, name = state.line, a = AGENCIES[id], el = $("train-detail");
-  // The line's typical train, drawn and tappable like a train page's cars.
-  const typical = fleetTrain(id, name);
-  if (state.car?.page && state.car.id === typical.id) return renderModelPage(typical, el);
   const trains = focusTrains();
+  // The line's trainsets, drawn and tappable like a train page's cars.
+  const variants = lineVariants(id, name, trains);
+  const typical = variants[0] || fleetTrain(id, name);
+  const openVariant = state.car?.page && variants.find((v) => v.id === state.car.id);
+  if (openVariant) return renderModelPage(openVariant, el);
   // Before the feed answers, nothing is known of the line's trains, nor (for
   // a railroad whose stations come from its trains' stops, like Amtrak) of
   // where it runs: the page shimmers rather than say none are running or
@@ -5112,7 +5139,7 @@ function renderLine() {
   const hero = `<div class="hero">
       <div class="agency-name" style="color:${a.color}">${esc(a.name)}</div>
       <h2>${escTitle(name)}</h2>
-      ${consistSection(typical)}
+      ${variants.map((v) => consistSection(v, variants.length > 1 ? consistOf(v)?.summary : null)).join("")}
     </div>`;
   renderParts(el, `line:${id}|${name}`, [hero, trainStats(trains, loading),
     rrSection("running", T("Running now"), loading ? null : trains.length, runningList(a, trains, loading)),
@@ -6531,8 +6558,9 @@ on("tracked", "keydown", (e) => {
 function openCar(fig) {
   const i = Number(fig.dataset.car);
 
-  // On a line's page, the cars are its typical train's.
-  const id = state.selected || (state.line ? fleetTrain(state.railroad, state.line).id : null);
+  // On a line's page, the cars are one of its trainsets'.
+  const id = fig.closest("[data-consist-train]")?.dataset.consistTrain
+    || state.selected || (state.line ? fleetTrain(state.railroad, state.line).id : null);
   state.car = state.car?.id === id && state.car.i === i ? null : { id, i, page: false };
   renderDetail();
 }
