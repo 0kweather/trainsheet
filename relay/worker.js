@@ -573,7 +573,7 @@ async function fetchGoTracker() {
 // One station's departure board, for its tracks: a station's page asks for
 // it. Kept 30 seconds per station.
 const boardMem = new Map(); // code -> { at, json }
-const BOARD_FULL_Q = "query($s:String!){getTrainDepartureScreens(station:$s){items{trainID line destination status track departureDate}}}";
+const BOARD_FULL_Q = "query($s:String!){getTrainDepartureScreens(station:$s){items{trainID line lineAbbreviation destination status track departureDate}}}";
 async function njtBoard(code) {
   const hit = boardMem.get(code);
   if (hit && Date.now() - hit.at < 30 * 1000) return hit.json;
@@ -714,6 +714,8 @@ async function recordRuns(env) {
   const res = await fetch("https://api-v3.amtraker.com/v3/trains", { headers: { "User-Agent": "Trainsheet relay" } });
   if (!res.ok) throw new Error(`Amtraker HTTP ${res.status}`);
   const json = await res.json();
+  const tracks = amtrakerTracks(json, Date.now());
+  if (tracks.length) await tracksStore(env).fetch("https://store/tracks/record", { method: "POST", body: JSON.stringify(tracks) });
   const runs = finishedRuns(json), stops = stopDelays(json);
   if (runs.length) await store.fetch("https://store/history/record", { method: "POST", body: JSON.stringify(runs) });
   if (stops.length) await store.fetch("https://store/delays/record", { method: "POST", body: JSON.stringify(stops) });
@@ -738,8 +740,13 @@ async function fetchSeptaLifts() {
 // the tracks posted for trains about to leave them, one per train per day,
 // in the Store; a station's page asks which tracks each train has left from
 // on its last ten recorded days, to show until the real one is posted.
-// Amtrak isn't covered: Amtraker almost never has its platforms.
-const TRACK_STOPS = { lirr: ["237", "349", "241", "102"], mnr: ["1"], njt: ["NY", "HB", "NP", "SE"] };
+// Amtrak's trains are noted at New York Penn, Newark Penn and Boston South
+// from the platforms Amtraker reports there (read in recordRuns) and the
+// Amtrak rows on NJ Transit's boards at New York and Newark; both rarely
+// carry one.
+const TRACK_STOPS = { lirr: ["237", "349", "241", "102"], mnr: ["1"], njt: ["NY", "HB", "NP", "SE"], amtrak: ["NYP", "NWK", "BOS"] };
+// NJ Transit's board codes for the stations Amtrak's trains are noted at, as Amtraker codes them.
+const NJT_AMTRAK_STOPS = { NY: "NYP", NP: "NWK" };
 const MTA_RT = {
   lirr: "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/lirr%2Fgtfs-lirr",
   mnr: "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr",
@@ -806,9 +813,33 @@ async function njtTracks(now) {
     for (const it of r.value?.getTrainDepartureScreens?.items || []) {
       const mins = minutesUntil(it.departureDate, now), track = String(it.track || "").trim();
       if (!it.trainID || !track || mins == null || mins < -8 || mins > 20) continue;
-      out.push({ rr: "njt", stop: TRACK_STOPS.njt[i], train: String(it.trainID), day: serviceDay(now + mins * 60000), track });
+      const code = TRACK_STOPS.njt[i], day = serviceDay(now + mins * 60000);
+      // Amtrak's trains on the board ("AMTK", ids like "A97") count as Amtrak's.
+      if (it.lineAbbreviation === "AMTK" || /^A\d+$/i.test(it.trainID)) {
+        if (NJT_AMTRAK_STOPS[code]) out.push({ rr: "amtrak", stop: NJT_AMTRAK_STOPS[code], train: String(+String(it.trainID).replace(/^A/i, "")), day, track });
+        continue;
+      }
+      out.push({ rr: "njt", stop: code, train: String(it.trainID), day, track });
     }
   });
+  return out;
+}
+
+// The platforms Amtraker reports at the watched stations, for Amtrak's trains
+// there between an hour ago and half an hour from now. The day is the
+// scheduled one, so a late train still counts on its own day.
+function amtrakerTracks(json, now) {
+  const stops = new Set(TRACK_STOPS.amtrak), out = [];
+  for (const t of Object.values(json || {}).flat()) {
+    if (t?.provider !== "Amtrak") continue;
+    for (const s of t.stations || []) {
+      const track = String(s.platform || "").trim();
+      if (!track || !stops.has(s.code)) continue;
+      const at = Date.parse(s.dep || s.arr || s.schDep || s.schArr), sch = Date.parse(s.schDep || s.schArr);
+      if (!(at > now - 60 * 60000 && at < now + 30 * 60000) || !Number.isFinite(sch)) continue;
+      out.push({ rr: "amtrak", stop: s.code, train: trainNum(t), day: serviceDay(sch), track });
+    }
+  }
   return out;
 }
 
@@ -1013,7 +1044,7 @@ export default {
       }
     }
 
-    const usual = pathname.match(/^\/tracks\/(lirr|mnr|njt)\/([A-Z0-9]{1,4})$/);
+    const usual = pathname.match(/^\/tracks\/(lirr|mnr|njt|amtrak)\/([A-Z0-9]{1,4})$/);
     if (usual) {
       const [, rr, stop] = usual, key = `${rr}:${stop}`;
       if (!env.STORE || !TRACK_STOPS[rr].includes(stop)) return new Response("Not recorded", { status: 404, headers: CORS });

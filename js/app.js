@@ -4464,7 +4464,8 @@ function whereNow(t, st) {
 // train leaves. The relay notes the tracks posted there every day (GET
 // /tracks/:railroad/:stop); until a train's real one is posted, its row
 // shows the track it has used on most of its recent days, dashed.
-const USUAL_TRACK_STOPS = { lirr: ["237", "349", "241", "102"], mnr: ["1"], njt: ["NY", "HB", "NP", "SE"] };
+// Amtrak's are noted at New York Penn, Newark Penn and Boston South.
+const USUAL_TRACK_STOPS = { lirr: ["237", "349", "241", "102"], mnr: ["1"], njt: ["NY", "HB", "NP", "SE"], amtrak: ["NYP", "NWK", "BOS"] };
 const usualTracks = new Map(); // "railroad:stop" -> { at, trains: { number: [[track, days], ...] } }
 const usualStop = (m) => (m.agency === "njt" ? m.code : m.id);
 function loadUsualTracks(st) {
