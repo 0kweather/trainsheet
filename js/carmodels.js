@@ -3061,119 +3061,6 @@ export function acelaCoach(c) {
   return s;
 }
 
-// Original Acela Express (Bombardier-Alstom, in service from 2000): a power
-// car at each end of six coaches. Power car: 69 ft 7 3/8 in long, 14 ft 2 in
-// high, trucks 35 ft 3 in apart on 40 in wheels. Coach: 87 ft 5 in long,
-// 13 ft 10 5/8 in high, trucks 59 ft 6 in apart on 36 in wheels, the floor
-// about 4 ft 3 in above the rail. Their dress, as on power car 2002, set
-// 2035 and business class car 3550: silver, not the Avelia's white, blue
-// and red.
-// The power car: a short, blunt rounded nose under a big dark windshield
-// that rakes steeply from low on the nose up and back into a tall cab side
-// window, the roof at full height about 17 ft from the nose tip; blue under
-// the glass down to the nose, over the cab and along the roof; a small
-// Acela logo under the cab window and the crew door behind it; one long,
-// tall, dark louvered grille from the door to three quarters of the way
-// back, over plain silver panels; a thin red line over a dark gray skirt;
-// the Acela logo, most of the side's height, on the clear panel behind the
-// grille; grilles on the roof and a red pantograph in its well over the
-// grille's rear end; the front truck under the crew door and the start of
-// the grille, the rear truck under the grille's rear edge.
-// Coaches: stainless steel, a little lower than the power car, with the
-// same red line and gray skirt; a small sky blue leaf over the first
-// plug door and a larger diagonal one beside the far door (the doors'
-// lower halves stay silver); two narrow windows by the first
-// door, then eight wide ones (the business class car's side; all six cars
-// are drawn on it); a small blue leaf low on the side under the first
-// windows; a small Amtrak logo low at mid-car; an air conditioning hump
-// on the roof toward each end.
-const LEGACY = { silver: "#d3d7dc", blue: "#1b4b74", pale: "#79c7e8", skirt: "#4b5058", grille: "#2f3338" };
-export function legacyAcelaPower(c) {
-  const { L } = c, sill = 3.9, roof = 14.17;
-  // Chin, underside (the skirt hangs between the trucks), back, roof, then
-  // down the windshield and over the hood to the nose.
-  // The roof line runs forward to about 17.6 ft from the nose tip; the
-  // windshield drops steeply from there to the short hood.
-  const d = poly([[2.2, 1.6], [8.8, 1.7], [11.6, sill], [26.8, sill], [27.8, 2.0], [46.1, 2.0], [47.1, sill], [L - 0.6, sill],
-    [L - 0.6, roof - 0.7], ["q", L - 0.6, roof, L - 1.3, roof], [17.6, roof], ["q", 14.7, roof, 12.9, 12.75], [7.4, 8.5],
-    ["q", 3.7, 7.5, 1.5, 5.5], ["q", 0.45, 4.55, 0.35, 3.8], ["q", 0.3, 2.0, 2.2, 1.6]]);
-  let s = "";
-  // Front truck under the crew door and the start of the grille, rear truck under the grille's rear edge.
-  for (const x of [19.2, 54.45]) s += truck(x, { wb: 9.33, d: 40, kind: "loco", top: sill });
-  // The pantograph stands in a roof well over the grille's rear end: drawn first, the body hides its base.
-  s += pantograph(51.5, roof - 0.9, { up: true, facing: -1 }).replace(/currentColor/g, AMTRAK.red);
-  let liv = rect(0, 0, L, roof + 1, LEGACY.silver);
-  // Blue over the cab side window, then along the roof; and blue down the
-  // nose under the windshield, thinning to a point at each end.
-  liv += path(`M11.5 ${roof + 1}L12.9 12.0Q18.5 12.1 24.5 12.8L${L} 12.8L${L} ${roof + 1}Z`, LEGACY.blue);
-  liv += path("M2.0 5.85L2.0 7.6L7.4 9.3L15.6 9.45Q10.5 8.15 6.2 7.3Q3.8 6.75 2.0 5.85Z", LEGACY.blue);
-  // The gray skirt, rising from low on the nose to the sill ahead of the front truck; the red line along its top.
-  liv += path(`M0 0L0 2.7Q5.9 3.0 11.6 4.25L${L} 4.25L${L} 0Z`, LEGACY.skirt);
-  liv += path(`M0 2.82Q5.9 3.12 11.6 4.37L${L} 4.37`, "none", 0, `stroke="${AMTRAK.red}" stroke-width="0.16"`);
-  // The windshield and the cab side window: one big dark wedge, its point
-  // low on the nose, its top the windshield's own slope up to the roof, its
-  // back the tall side window just ahead of the crew door; the cab's corner
-  // post across it.
-  liv += path("M4.8 7.6L7.4 8.75L13.3 13.3L19.3 13.3L19.45 9.95Q12.1 8.85 4.8 7.6Z", C.black);
-  liv += path("M6.4 8.05L7.6 8.9L13.0 13.1L19.1 13.1L19.25 10.15Q12.6 9.1 6.4 8.05Z", C.glass);
-  liv += path(poly([[13.7, 12.2], [14.25, 12.9], [18.95, 12.9], [19.0, 12.2]]), C.glassLight);
-  liv += path(poly([[10.2, 8.7], [13.6, 13.2], [14.25, 13.2], [10.9, 8.82]]), C.black);
-  // The nose cone's seam; headlights and a marker light low on the nose.
-  liv += path("M3.5 1.4Q2.9 4.3 4.6 7.4", "none", 0, 'stroke="rgba(0,0,0,0.3)" stroke-width="0.12"');
-  liv += rect(5.0, 5.3, 1.5, 0.5, "#f3efdc", 0.4, 'rx="0.25"') + circle(7.0, 5.55, 0.2, AMTRAK.red);
-  s += path(d, LEGACY.silver) + clipped(d, liv);
-  s += door(20.4, 4.6, 2.3, 7.25, { glassY: 0.7, glassH: 0.2 });                               // crew door
-  // The grille: one long dark panel of fine vertical louvers, from just
-  // behind the crew door to three quarters of the way back, from mid-side
-  // nearly up to the blue; its panel joints barely show.
-  const gx = 24, gy = 7.6, gw = 29, gh = 4.7;
-  s += rect(gx, gy, gw, gh, LEGACY.grille, 0.45, 'rx="0.15"') + slats(gx, gy, gw, gh, 0.45, "rgba(255,255,255,0.15)");
-  s += lines([1, 2, 3].map((k) => [gx + (k * gw) / 4, gy + 0.1, gx + (k * gw) / 4, gy + gh - 0.1]), "rgba(0,0,0,0.3)", 0.4);
-  // Plain silver below it, with hairline panel joints; seams in the skirt between the trucks.
-  s += lines([gx + gw / 3, gx + (2 * gw) / 3, gx + gw].map((x) => [x, 4.55, x, gy - 0.1]), "rgba(0,0,0,0.13)", 0.35);
-  s += lines([32.3, 36.9, 41.5].map((x) => [x, 2.2, x, 3.9]), "rgba(255,255,255,0.14)", 0.4);
-  // Roof: resistor grilles behind the cab, the breaker ahead of the pantograph.
-  s += rect(28, roof - 0.03, 12, 0.42, C.steelDark, 0.4, 'rx="0.12"') + slats(28, roof - 0.03, 12, 0.42, 0.5, "rgba(0,0,0,0.35)");
-  s += rect(46.5, roof - 0.03, 3.2, 0.5, C.steelDark, 0.4, 'rx="0.12"');
-  s += outlineOf(d) + carEnds(c, { floor: 4.25, top: 12.4 });
-  s += badge(c, 17.3, 8.3, 1.4, { logo: "acela" });                  // small, under the cab window
-  s += badge(c, 61, 8.55, 5, { logo: "acela" });                     // big, centered on the clear panel behind the grille
-  return s;
-}
-export function legacyAcelaCoach(c) {
-  // roof: the roof line; top: over the air conditioning humps.
-  const { L } = c, sill = 3.8, roof = 13.4, top = 13.89, x0 = 0.5, x1 = L - 0.5;
-  // The skirt hangs below the floor between the trucks.
-  const d = bodyOutline(x0, x1, sill, roof, { endR: 1.1, drop: { a: 22.1, b: L - 22.1, y: 1.7 } });
-  let s = "";
-  for (const x of [L / 2 - 29.75, L / 2 + 29.75]) s += truck(x, { wb: 9.83, d: 36, kind: "car", top: sill });
-  // Air conditioning humps, behind the body so the roof line runs across their feet.
-  for (const [a, b] of [[9, 25], [L - 25, L - 9]]) {
-    s += path(poly([[a, roof - 0.2], ["q", a + 0.5, top, a + 1.6, top], [b - 1.6, top], ["q", b - 0.5, top, b, roof - 0.2]]), C.steelShade, 0.5);
-    s += slats((a + b) / 2 - 3, roof, 6, top - roof, 0.45, "rgba(0,0,0,0.3)");
-  }
-  let liv = rect(0, 0, L, roof + 1, C.steel) + rect(0, 12.2, L, 2, C.steelShade);          // stainless; rounded roof
-  // The door leaves are not a matched pair: a small one over the first
-  // door's top corner, and a larger diagonal oval beside the far door,
-  // leaning toward it. Both doors' lower halves stay silver.
-  liv += smoothBlob([[4.8, 10.0], [5.8, 12.1], [7.2, 12.6], [8.8, 11.7], [9.4, 10.2]],
-    [[4.8, 10.0], [6.2, 9.1], [7.8, 8.8], [9.0, 9.3], [9.4, 10.2]], LEGACY.pale);
-  liv += smoothBlob([[75.0, 10.8], [77.5, 12.3], [80.5, 12.4], [82.4, 11.6], [82.6, 10.2]],
-    [[75.0, 10.8], [75.8, 8.6], [77.6, 7.0], [80.2, 7.8], [82.4, 9.2], [82.6, 10.2]], LEGACY.pale);
-  // The small one, low on the side under the first windows, tilted up.
-  liv += smoothBlob([[15.2, 5.2], [17.5, 6.1], [20.5, 6.5], [21.6, 6.2]], [[15.2, 5.2], [17.8, 5.0], [20.8, 5.5], [21.6, 6.2]], LEGACY.pale);
-  liv += rect(0, 0, L, 4.1, LEGACY.skirt) + rect(0, 4.2, L, 0.15, AMTRAK.red);             // gray skirt, red line
-  s += path(d, C.steel) + clipped(d, liv);
-  s += lines(seq(27.5, 5.4, 7).map((x) => [x, 1.9, x, 3.8]), "rgba(255,255,255,0.14)", 0.4); // skirt seams
-  for (const x of [3.4, L - 6.4]) s += door(x, 4.45, 3.0, 6.9, { glassY: 0.44, glassH: 0.36, grabs: false });   // plug doors
-  // Two narrow windows by the first door, then eight wide ones.
-  for (const x of [9.6, 13.2]) s += win(x, 7.25, 2.3, 2.5, 0.35);
-  for (const x of seq(17.3, 7.15, 8)) s += win(x, 7.25, 5.5, 2.5, 0.35);
-  s += badge(c, L / 2, 5.85, 0.55, { logo: "amtrak" });              // small, low at mid-car
-  s += outlineOf(d) + carEnds(c, { floor: 4.25, top: 12.4 });
-  return s;
-}
-
 // ===================== Talgo =====================
 // Talgo Series 8 (Oregon's two Amtrak Cascades sets, "Mount Bachelor" and
 // "Mount Jefferson", 2013): short articulated cars, 13.14 m (43 ft 1 in)
@@ -4694,8 +4581,6 @@ export const MODELS = {
   rdc: M(rdc, 85),
   acelaPower: M(acelaPower, 62.7, true),
   acelaCoach: M(acelaCoach, 61.35, false, (c) => (c.index === 1 ? "a" : c.index === c.count - 2 ? "b" : "")),
-  legacyAcelaPower: M(legacyAcelaPower, 69.61, true),             // the original Acela Express
-  legacyAcelaCoach: M(legacyAcelaCoach, 87.42),
   talgo: M(talgo, 43.1),
   talgoBusiness: M(talgoBusiness, 43.1),
   talgoLounge: M(talgoLounge, 43.1),

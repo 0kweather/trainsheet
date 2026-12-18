@@ -649,7 +649,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 
 /* The train's cars, front on the left, scrolling sideways when long. */
 .consist { display: flex; flex-direction: column; align-items: stretch; gap: var(--s1); margin-top: var(--s3); }
-.consist-label { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .consist-strip {
   flex: 1;
   min-width: 0;
