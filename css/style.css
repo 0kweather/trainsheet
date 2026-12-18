@@ -739,6 +739,11 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero, .meta, .estimate-note, .consist { flex: none; }
 .hero { padding: 6px 0 var(--s4); border-bottom: 1px solid var(--line); }
 .hero .agency-name { font-size: var(--fs-xs); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+/* The railroad's logo before its name (js/marks.js): on a small white tile,
+   so it keeps its colors in either theme; with no logo, a square of its color. */
+.rr-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 20px; max-width: 72px; padding: 0 4px; border-radius: 5px; background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.rr-mark img { display: block; max-width: 64px; height: auto; object-fit: contain; }
+.rr-mark.none { width: 12px; height: 12px; padding: 0; border-radius: var(--r-xs); background: var(--c); box-shadow: none; }
 .hero-title { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
 .hero h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; }
 /* Beside the number plate the title may shrink and wrap, never run past the panel. */

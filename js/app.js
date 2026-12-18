@@ -10,6 +10,7 @@ import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
+import { railroadMark } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
 
 // localStorage "tt-relay" overrides config.js, handy when testing a relay locally.
@@ -3952,7 +3953,7 @@ function renderDetail() {
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
   const hero = `<div class="hero">
-      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}">${esc(a.name)}</button>
+      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}">${railroadMark(t.agency, a.color)}${esc(a.name)}</button>
       <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
         // The title is the train's line: it opens the line's page (or, with
         // no line or just the one, the railroad's).
@@ -5111,7 +5112,7 @@ function renderLine() {
   const keepStrip = el.dataset.stripOf === typical.id ? strip?.scrollLeft || 0 : 0;
   el.dataset.stripOf = typical.id;
   const hero = `<div class="hero">
-      <div class="agency-name" style="color:${a.color}">${esc(a.name)}</div>
+      <div class="agency-name" style="color:${a.color}">${railroadMark(id, a.color)}${esc(a.name)}</div>
       <h2>${escTitle(name)}</h2>
       ${consistSection(typical)}
     </div>`;
