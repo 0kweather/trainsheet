@@ -16,6 +16,7 @@ The small one-color logos before a railroad's name on a train's page and a line'
 | china-railway.png | cr, cremu, crhsr, crsuburban | [China_Railways.svg](https://commons.wikimedia.org/wiki/File:China_Railways.svg) | Public domain | Designed by Chen Yuchang (陈玉昶, 1912-1969) |
 | ctrail.png | ctrail | img/logos/ctrail.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
 | czcd.png | czcd | [%C4%8CD_logo.svg](https://commons.wikimedia.org/wiki/File:%C4%8CD_logo.svg) | Public domain | VS + ŠJů |
+| db.png | dbfv, dbregio, dbregio2 | [Deutsche_Bahn_AG-Logo.svg](https://commons.wikimedia.org/wiki/File:Deutsche_Bahn_AG-Logo.svg) | Public domain | ™/®Deutsche Bahn AG |
 | elizabeth.png | elizabeth | [Elizabeth_line_roundel_(no_text).svg](https://commons.wikimedia.org/wiki/File:Elizabeth_line_roundel_(no_text).svg) | Public domain | Transport for London |
 | fertagus.png | fertagus | [Fertagus_logo.svg](https://commons.wikimedia.org/wiki/File:Fertagus_logo.svg) | Public domain | Fertagus |
 | fgc.png | fgc | [FGC_logo_%282019%29.svg](https://commons.wikimedia.org/wiki/File:FGC_logo_%282019%29.svg) | Public domain | Ferrocarrils de la Generalitat de Catalunya |

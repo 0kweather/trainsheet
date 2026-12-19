@@ -12,6 +12,7 @@
 
 // id -> [img/marks/<name>.png, width / height]
 const MARKS = {
+  dbfv: ["db", 1.43], dbregio: ["db", 1.43], dbregio2: ["db", 1.43],
   amtrak: ["amtrak-mark", 2.56], mbta: ["mbta", 1.0], lirr: ["mta", 0.92], mnr: ["mta", 0.92],
   njt: ["njt", 1.83], ctrail: ["ctrail", 1.06], septa: ["septa", 1.38], sunrail: ["sunrail", 1.15],
   ace: ["ace", 2.08], ontarionorthland: ["polarbear", 1.0], alaska: ["alaska", 1.0],
