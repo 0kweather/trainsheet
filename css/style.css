@@ -740,9 +740,9 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero { padding: 6px 0 var(--s4); border-bottom: 1px solid var(--line); }
 .hero .agency-name { font-size: var(--fs-xs); font-weight: 600; display: flex; align-items: center; gap: 6px; }
 /* The railroad's logo before its name (js/marks.js): a one-color silhouette
-   in the name's color, from the top of its capitals to its baseline; with no
-   logo, a square of the color. */
-.rr-mark { flex: none; display: inline-block; height: 0.72em; height: 1cap; background: currentColor; -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain; }
+   in the name's color, set in the name's line so it stands on its baseline
+   and reaches the top of its capitals; with no logo, a square of the color. */
+.rr-mark { display: inline-block; height: 0.7em; height: 1cap; margin-right: 0.3em; vertical-align: baseline; background: currentColor; -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain; }
 .rr-mark.none { aspect-ratio: 1; border-radius: 2px; -webkit-mask: none; mask: none; }
 .hero-title { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
 .hero h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; }

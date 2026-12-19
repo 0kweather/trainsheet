@@ -3953,7 +3953,7 @@ function renderDetail() {
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
   const hero = `<div class="hero">
-      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}">${railroadMark(t.agency)}${esc(a.name)}</button>
+      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>
       <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
         // The title is the train's line: it opens the line's page (or, with
         // no line or just the one, the railroad's).
@@ -5112,7 +5112,7 @@ function renderLine() {
   const keepStrip = el.dataset.stripOf === typical.id ? strip?.scrollLeft || 0 : 0;
   el.dataset.stripOf = typical.id;
   const hero = `<div class="hero">
-      <div class="agency-name" style="color:${a.color}">${railroadMark(id)}${esc(a.name)}</div>
+      <div class="agency-name" style="color:${a.color}"><span class="rr-named">${railroadMark(id)}${esc(a.name)}</span></div>
       <h2>${escTitle(name)}</h2>
       ${consistSection(typical)}
     </div>`;
