@@ -10,7 +10,7 @@ import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
-import { railroadMark } from "./marks.js?v=dev";
+import { railroadMark, hasMark } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
 
 // localStorage "tt-relay" overrides config.js, handy when testing a relay locally.
@@ -346,7 +346,7 @@ function themeColors() {
 // trains draw larger: the whole marker grows rather than gaining a halo. Their
 // plates sit a little further out to clear it.
 const SELECTED_SCALE = 1.4;
-// Pings: filled circles in the marker's color, animated by ping() below.
+// The selected station's ping: a filled circle in its color, animated by ping() below.
 // Their paint is set every frame, so MapLibre's own easing between values is
 // off (it would show the snap back to the small size as a shrink).
 const NO_EASING = { duration: 0, delay: 0 };
@@ -368,7 +368,7 @@ function plateOffset(highlighted = false) {
   return ["case", highlighted, ["literal", PLATE_OFFSET_SELECTED], ["literal", PLATE_OFFSET]];
 }
 
-// A marker's radius by zoom, for the ping rings and the selected station's disc.
+// A marker's radius by zoom, for the station ping and the selected station's disc.
 const DISC_STOPS = MARKER_SCALE.map(([z, k]) => [z, 7.5 * k * 1.12 + 1.5]);
 function discRadius(extra = 0) {
   return ["interpolate", ["linear"], ["zoom"], ...DISC_STOPS.flatMap(([z, r]) => [z, r + extra])];
@@ -790,16 +790,6 @@ function addLayers() {
   }, "tt-station-ping");
 
   addFadedSource("trains", featureCollection());
-
-  // Selected and tracked trains: a ping ring under an enlarged marker.
-  const trainSel = ["==", ["get", "id"], ""];
-  map.addLayer({
-    id: "tt-ping",
-    type: "circle",
-    source: "trains",
-    filter: trainSel,
-    paint: PING_PAINT,
-  });
 
   map.addLayer({
     id: "tt-trains",
@@ -3201,11 +3191,13 @@ function renderRecents() {
   setPane(el, `<div class="recents-head"><span class="group-title">${T("Recent")}</span><button type="button" class="link-btn" data-recents-clear>${T("Clear")}</button></div>
     <div class="recents-row">${shown.map((r) => {
       const a = AGENCIES[r.agency];
+      // A railroad: its logo in its color, set in the name's line, or a square.
+      const logo = !["train", "station", "line"].includes(r.kind) && hasMark(r.agency) ? railroadMark(r.agency, a.color) : "";
       const icon = r.kind === "train" ? plate(r.number || a.short, a.color, "xs")
         : r.kind === "station" ? `<span class="rc-station" style="--c:${a.color}"></span>`
         : r.kind === "line" ? lineMark(r.agency, r.name)
-        : `<span class="rc-rr" style="--c:${a.color}"></span>`;
-      return `<button type="button" class="recent" data-recent-kind="${r.kind}" data-recent-id="${esc(r.id)}">${icon}<span>${esc(r.name)}</span></button>`;
+        : logo ? "" : `<span class="rc-rr" style="--c:${a.color}"></span>`;
+      return `<button type="button" class="recent" data-recent-kind="${r.kind}" data-recent-id="${esc(r.id)}">${icon}<span>${logo}${esc(r.name)}</span></button>`;
     }).join("")}</div>`);
 }
 
@@ -6054,13 +6046,12 @@ let stationsShownFor = null; // railroad whose stations alone show (its pages)
 function applySelectionFilter() {
   if (!map.getLayer("tt-trains")) return;
   const id = state.selected || "", sid = state.station || "";
-  // The selected train and every tracked train get a ping, and their plates
-  // win any collision and show at every zoom. Only the selected train's
-  // marker is enlarged; tracked trains keep their normal size.
+  // The selected train's and every tracked train's plates win any collision
+  // and show at every zoom. Only the selected train's marker is enlarged;
+  // tracked trains keep their normal size. (No ping behind them.)
   const ids = [...new Set([id, ...state.tracked.map((r) => r.id)].filter(Boolean))];
   const highlighted = ["in", ["get", "id"], ["literal", ids]];
   const selected = ["==", ["get", "id"], id];
-  map.setFilter("tt-ping", highlighted);
   redraw(); // the selected train alone while one is open (visible())
   redrawRoute();
   map.setLayoutProperty("tt-labels", "text-variable-anchor-offset", plateOffset(selected));
@@ -6077,26 +6068,24 @@ function applySelectionFilter() {
     stationsShownFor = only;
     redrawStations();
   }
-  ping(Boolean(ids.length || sid));
+  ping(Boolean(sid));
   overviewPanelChanged(); // the pins make way for what the panel is about
   // Which trains show can depend on the selection and tracking (visible()).
   redraw();
 }
 
-// A circle that grows and fades from the selected train or station, then
+// A circle that grows and fades from the selected station, then
 // rests (hidden, back at the small size) before the next one. A still circle
 // if motion is reduced.
 let pingRaf = null;
 const PING_MS = 1300, PING_REST_MS = 600;
 function ping(on) {
   cancelAnimationFrame(pingRaf);
-  const layers = ["tt-ping", "tt-station-ping"].filter((l) => map.getLayer(l));
+  const layers = ["tt-station-ping"].filter((l) => map.getLayer(l));
   if (!on || !layers.length) return;
-  // Pings start at the marker's edge; the selected train's marker is enlarged.
+  // Pings start at the station disc's edge.
   const disc = () => discRadiusAt(map.getZoom());
-  const radius = (l, extra) => l === "tt-ping"
-    ? ["case", ["==", ["get", "id"], state.selected || ""], disc() * SELECTED_SCALE + extra, disc() + extra]
-    : disc() + extra;
+  const radius = (l, extra) => disc() + extra;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     for (const l of layers) {
       map.setPaintProperty(l, "circle-radius", radius(l, 6));
@@ -6104,21 +6093,16 @@ function ping(on) {
     }
     return;
   }
-  // While none of the pinged markers is on screen (a train tracked from
-  // across the map, the page panned away from it), the ping isn't drawn, so
-  // the repaint it costs the map every frame is skipped until one comes back.
+  // While the station is off screen (the page panned away from it), the
+  // ping isn't drawn, so the repaint it costs the map every frame is skipped
+  // until it comes back.
   const onScreen = () => {
-    const spots = [];
-    for (const id of new Set([state.selected, ...state.tracked.map((r) => r.id)])) {
-      const t = id && state.trains.get(id);
-      if (t) spots.push(state.display.get(id) || targetOf(t));
-    }
     const st = state.station && state.stations.get(state.station);
-    if (st) spots.push(st);
-    if (!spots.length) return true;
+    if (!st) return true;
     const { clientWidth: w, clientHeight: h } = map.getContainer();
-    const reach = disc() * SELECTED_SCALE + 18 + 2; // the ping at its largest
-    return spots.some((s) => { const p = map.project([s.lon, s.lat]); return p.x > -reach && p.x < w + reach && p.y > -reach && p.y < h + reach; });
+    const reach = disc() + 18 + 2; // the ping at its largest
+    const p = map.project([st.lon, st.lat]);
+    return p.x > -reach && p.x < w + reach && p.y > -reach && p.y < h + reach;
   };
   let last = 0;
   const step = (now) => {

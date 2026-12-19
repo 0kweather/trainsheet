@@ -13,7 +13,7 @@
 // id -> [img/marks/<name>.png, width / height]
 const MARKS = {
   dbfv: ["db", 1.43], dbregio: ["db", 1.43], dbregio2: ["db", 1.43],
-  amtrak: ["amtrak-mark", 2.56], mbta: ["mbta", 1.0], lirr: ["mta", 0.92], mnr: ["mta", 0.92],
+  amtrak: ["amtrak-mark", 2.96], mbta: ["mbta", 1.0], lirr: ["mta", 0.92], mnr: ["mta", 0.92],
   njt: ["njt", 1.83], ctrail: ["ctrail", 1.06], septa: ["septa", 1.38], sunrail: ["sunrail", 1.15],
   ace: ["ace", 2.08], ontarionorthland: ["polarbear", 1.0], alaska: ["alaska", 1.0],
   trirail: ["trirail", 1.08], vre: ["vre", 0.96], frontrunner: ["frontrunner", 1.48],
@@ -47,10 +47,13 @@ const MARKS = {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// The logo, tinted with the text's color, or a square of it.
-export function railroadMark(id) {
-  const m = MARKS[id];
-  if (!m) return `<span class="rr-mark none" aria-hidden="true"></span>`;
+export const hasMark = (id) => Boolean(MARKS[id]);
+
+// The logo, tinted with the text's color (or the color given), or a square
+// of it.
+export function railroadMark(id, color = "") {
+  const m = MARKS[id], tint = color ? `color:${esc(color)};` : "";
+  if (!m) return `<span class="rr-mark none" style="${tint}" aria-hidden="true"></span>`;
   const url = `url(img/marks/${esc(m[0])}.png?v=dev)`;
-  return `<span class="rr-mark" style="aspect-ratio:${m[1]};-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`;
+  return `<span class="rr-mark" style="${tint}aspect-ratio:${m[1]};-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`;
 }

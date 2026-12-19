@@ -6,7 +6,7 @@ The small one-color logos before a railroad's name on a train's page and a line'
 |---|---|---|---|---|
 | ace.png | ace | img/logos/ace.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
 | alaska.png | alaska | img/logos/alaska.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
-| amtrak-mark.png | amtrak | img/logos/amtrak-mark.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| amtrak-mark.png | amtrak | the three swoosh paths of img/logos/amtrak-mark.svg, uncropped (that file's frame cuts off their tips) | Public domain | — |
 | arl.png | arl | [ARLbangkok.svg](https://commons.wikimedia.org/wiki/File:ARLbangkok.svg) | CC BY-SA 4.0 | Airport Rail Link (Bangkok) |
 | arriva.png | arriva, czarriva | [Arriva_Group_logo.svg](https://commons.wikimedia.org/wiki/File:Arriva_Group_logo.svg) | Public domain | Arriva Group |
 | atmetro.png | atmetro | [AT_Train_Pictogram.svg](https://commons.wikimedia.org/wiki/File:AT_Train_Pictogram.svg) | Public domain | Auckland Transport |
