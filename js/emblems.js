@@ -23,7 +23,7 @@ import { AGENCIES as PLUGINS } from "./railroads/index.js?v=dev";
 
 // key: [width / height, has a white version]
 const LOGOS = {
-  amtrak: [9.34, true], "amtrak-mark": [2.36, true], "amtrak-word": [11.41, true],
+  amtrak: [9.34, true], "amtrak-mark": [2.95, true], "amtrak-word": [11.41, true],
   acela: [2.52, true], via: [2.25, true], "via-mark": [3.64, true], brightline: [4.07, true], mta: [0.91, false], mbta: [1, false],
   njt: [4.44, true], "njt-word": [4.98, true], septa: [1, true], "septa-word": [3.98, false], "septa-mark-white": [1.384, false],
   "mta-inverse": [0.91, false], metra: [3.68, true], caltrain: [1.77, false],
@@ -180,7 +180,7 @@ export function badge(c, x, y, h, { dark = false, logo = null, skip = [] } = {})
   const key = logo || logoOf(c);
   if (!key || skip.includes(c.agency) || !(LOGOS[key] || LETTERING[key] || COMPOSITE[key])) return "";
   const body = key === "amtrak-stack"
-    ? image("amtrak-word", 0, -h * 0.38, h * 0.13, dark) + image("amtrak-mark", 0, h * 0.12, h * 0.7, dark)
+    ? image("amtrak-word", 0, -h * 0.38, h * 0.13, dark) + image("amtrak-mark", 0, h * 0.05, h * 0.56, dark)
     : key === "amtrak-midwest"
       ? image("amtrak", 0, -h * 0.2, h * 0.45, dark) +
         `<text x="${n(h * 2.02)}" y="${n(h * 0.42)}" font-size="${n(h * 0.3)}" fill="${dark ? "#ffffff" : "#004d6e"}" text-anchor="end" letter-spacing="${n(h * 0.12)}" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="600">MIDWEST</text>`
