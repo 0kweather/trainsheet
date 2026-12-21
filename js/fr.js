@@ -229,7 +229,7 @@ export default {
   "on time": "à l’heure",
   "over 5 min late": "plus de 5 min de retard",
   "no delay data": "pas de données de retard",
-  "5+ min late": "5 min+ de retard",
+  "late": "en retard",
   "About": "À propos",
   "Live GPS": "GPS en direct",
   "Timetable": "Horaire",

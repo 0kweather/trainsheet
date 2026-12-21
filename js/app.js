@@ -3761,6 +3761,7 @@ function renderDetail() {
   if (pressing) { redrawAfterPress = true; return; }
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
+  $("view-train").classList.remove("rr-page"); // a railroad's own page sets it again (renderRailroad)
   if (state.railroad) return renderRailroad();
   if (state.station) return renderStation();
   const t = state.trains.get(state.selected);
@@ -4867,6 +4868,9 @@ function renderRailroad() {
   if (state.line) return renderLine();
   const id = state.railroad, a = AGENCIES[id], el = $("train-detail");
   if (state.car?.page && state.car.fleet != null) return fleetModelPage(id, el);
+  // Its banner runs to the panel's edges and carries the Back button, so the
+  // panel's own top row is hidden (css: .rr-page).
+  $("view-train").classList.add("rr-page");
   const src = SOURCES.find((s) => s.agencies.includes(id));
   const avail = src ? sourceAvailability(src) : { ok: false };
   const status = state.sourceStatus[src?.id];
@@ -4911,10 +4915,14 @@ function renderRailroad() {
   // there's one) and what kind of railroad it is; its name beside the logo
   // only when the logo doesn't spell it.
   const logo = railroadLogo(id, a.color);
+  // On a phone the sheet's grab handle sits above the banner: it takes the banner's colour.
+  $("panel").style.setProperty("--rr-c", a.color);
+  $("panel").style.setProperty("--rr-ink", logo.ink);
   const hero = `<div class="rr-banner${logo.named ? " named" : ""}" style="background:${a.color};color:${logo.ink}">
-      <div class="rr-banner-top"><span>${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</span><span class="rr-live${how === T("Live GPS") ? " on" : ""}">${esc(how)}${ago ? ` · ${esc(ago)}` : ""}</span></div>
+      <div class="rr-banner-top"><button type="button" class="rr-back" data-rr-back><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(backLabel())}</span></button><span class="rr-live${how === T("Live GPS") ? " on" : ""}">${esc(how)}${ago ? ` · ${esc(ago)}` : ""}</span></div>
       ${logo.html}
       <h2${logo.named ? ' class="sr-only"' : ""}>${esc(a.name)}</h2>
+      <div class="rr-kind">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
     </div>`;
 
   // Lines, fleet and about, one at a time.
@@ -4939,18 +4947,18 @@ function renderRailroad() {
 }
 
 // The railroad's numbers, on a card over the foot of its banner: trains
-// running, the share of them on time and how many are over 5 minutes late
+// running, the share of them on time and how many are late (over 5 minutes)
 // (a feed that reports no delays, like Metra's, can't say the last two).
 function railroadStats(trains, loading) {
   const cell = (n, label, cls = "") => `<div class="${cls}"><strong>${n}</strong><span>${label}</span></div>`;
-  if (loading) return `<div class="rr-numbers" aria-busy="true">${[T("running"), T("on time"), T("5+ min late")].map((l) => cell(`<span class="sk sk-stat" aria-label="${T("Loading")}"></span>`, l)).join("")}</div>`;
+  if (loading) return `<div class="rr-numbers" aria-busy="true">${[T("running"), T("on time"), T("late")].map((l) => cell(`<span class="sk sk-stat" aria-label="${T("Loading")}"></span>`, l)).join("")}</div>`;
   const late = trains.filter((t) => t.delayMin > 5).length;
   const onTime = trains.filter((t) => t.delayMin != null && t.delayMin <= 5).length;
   const known = onTime + late;
   return `<div class="rr-numbers">
       ${cell(trains.length, T("running"))}
-      ${known ? `${cell(`${Math.round((onTime / known) * 100)}%`, T("on time"), "good")}${cell(late, T("5+ min late"), late ? "warn" : "")}`
-        : trains.length ? cell("—", T("no delay data"), "muted wide") : `${cell("—", T("on time"), "muted")}${cell("—", T("5+ min late"), "muted")}`}
+      ${known ? `${cell(`${Math.round((onTime / known) * 100)}%`, T("on time"), "good")}${cell(late, T("late"), late ? "warn" : "")}`
+        : trains.length ? cell("—", T("no delay data"), "muted wide") : `${cell("—", T("on time"), "muted")}${cell("—", T("late"), "muted")}`}
     </div>`;
 }
 
@@ -6497,6 +6505,7 @@ on("train-detail", "click", (e) => {
     else openRailroad(railroadBtn.dataset.railroad);
     return;
   }
+  if (e.target.closest("[data-rr-back]")) return closeDetail();
   const rrTab = e.target.closest("[data-rr-tab]");
   if (rrTab) {
     state.rrTab = rrTab.dataset.rrTab;
@@ -7064,7 +7073,7 @@ let sheetDragged = false;
   const panel = $("panel");
   let drag = null;
   panel?.addEventListener("pointerdown", (e) => {
-    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head, .page-top")) return;
+    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .rr-banner-top, .page-head, .page-top")) return;
     if (e.target.closest("input, select, textarea")) return;
     drag = { y: e.clientY, id: e.pointerId, h: panel.getBoundingClientRect().height, moving: false, samples: [] };
     sheetDragged = false;

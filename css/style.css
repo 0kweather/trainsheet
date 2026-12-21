@@ -744,27 +744,36 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
    and reaches the top of its capitals; with no logo, a square of the color. */
 .rr-mark { display: inline-block; height: 0.7em; height: 1cap; margin-right: 0.3em; vertical-align: baseline; background: currentColor; -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain; }
 .rr-mark.none { aspect-ratio: 1; border-radius: 2px; -webkit-mask: none; mask: none; }
-/* A railroad's own page: a banner of its color with its logo, a card of its
-   numbers over the banner's foot, then its lines, fleet and about as tabs. */
-.rr-banner { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); margin-top: var(--s1); padding: var(--s3) var(--s4) 46px; border-radius: var(--r-lg); }
-.rr-banner-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: var(--s2); font-size: var(--fs-xs); font-weight: 600; }
-.rr-banner-top > span:first-child { opacity: 0.85; }
-.rr-live { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, 0.16); font-weight: 500; white-space: nowrap; }
+/* A railroad's own page: a banner of its color across the top of the panel,
+   with Back in it (the panel's own top row is hidden), its logo and what
+   kind of railroad it is; a card of its numbers over the banner's foot; then
+   its lines, fleet and about as tabs. */
+#view-train.rr-page .detail-top { display: none; }
+#view-train.rr-page #train-detail { padding-top: 0; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%); }
+.rr-banner { flex: none; display: flex; flex-direction: column; align-items: flex-start; margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) 42px; }
+.rr-banner-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: var(--s2); margin: 0 0 var(--s4) calc(-1 * var(--s2)); }
+.rr-back { display: inline-flex; align-items: center; gap: 2px; padding: 6px var(--s2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-weight: 500; opacity: 0.92; cursor: pointer; }
+.rr-back:hover { background: rgba(0, 0, 0, 0.12); }
+.rr-live { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: var(--r-pill); background: rgba(0, 0, 0, 0.16); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
 .rr-live.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.rr-logo { display: block; max-width: 100%; margin: var(--s1) 0 2px; background: currentColor; -webkit-mask: no-repeat left center / contain; mask: no-repeat left center / contain; }
+.rr-logo { display: block; max-width: 100%; background: currentColor; -webkit-mask: no-repeat left center / contain; mask: no-repeat left center / contain; }
 .rr-banner h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; overflow-wrap: break-word; }
-.rr-numbers { flex: none; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: -34px var(--s3) 0; padding: var(--s3) var(--s2); border-radius: var(--r-lg); background: var(--panel-solid); box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.12); text-align: center; }
-.rr-numbers > div + div { border-left: 1px solid var(--line); }
-.rr-numbers strong { display: block; font-size: var(--fs-xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rr-logo + h2 { margin-top: var(--s2); }
+.rr-kind { margin-top: var(--s2); font-size: var(--fs-xs); opacity: 0.9; }
+.rr-numbers { flex: none; position: relative; display: flex; justify-content: space-around; margin: -28px var(--s3) 0; padding: 11px var(--s3); border-radius: var(--r-lg); background: var(--panel-solid); box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.12); text-align: center; }
+:root[data-theme="dark"] .rr-numbers { background: #25292f; }
+.rr-numbers > div { flex: 1; }
+.rr-numbers strong { display: block; font-size: var(--fs-lg); font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .rr-numbers span { font-size: var(--fs-xs); color: var(--muted); }
 .rr-numbers .good strong { color: var(--good); }
 .rr-numbers .warn strong { color: var(--warn); }
-.rr-numbers .wide { grid-column: span 2; }
+.rr-numbers .wide { flex: 2; }
 .rr-numbers .muted strong { color: var(--muted); }
 .rr-tabbed { flex: none; margin-top: var(--s4); }
 .rr-tabs { display: flex; padding: 3px; border-radius: var(--r-md); background: var(--hover); }
 .rr-tabs button { flex: 1; padding: 6px var(--s2); border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
 .rr-tabs button[aria-selected="true"] { background: var(--panel-solid); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+:root[data-theme="dark"] .rr-tabs button[aria-selected="true"] { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
 .rr-tabbed [role="tabpanel"] { margin-top: var(--s2); }
 .rr-about { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s4); margin: var(--s3) var(--s1) 0; font-size: var(--fs-sm); }
 .rr-about dt { color: var(--muted); }
@@ -1160,6 +1169,9 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
     background: transparent;
     position: relative;
   }
+
+  .panel:has(> #view-train.rr-page:not([hidden])) .sheet-handle { background: var(--rr-c); }
+  .panel:has(> #view-train.rr-page:not([hidden])) .sheet-handle::after { background: var(--rr-ink); opacity: 0.45; }
 
   .sheet-handle::after {
     content: "";
