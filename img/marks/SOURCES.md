@@ -43,7 +43,7 @@ The small one-color logos before a railroad's name on a train's page and a line'
 | metrolink.png | metrolink | [Metrolink_icon.svg](https://commons.wikimedia.org/wiki/File:Metrolink_icon.svg) | Public domain | Metrolink |
 | metrotrains.png | metrotrains | [Melbourne_train_logo.svg](https://commons.wikimedia.org/wiki/File:Melbourne_train_logo.svg) | CC BY 4.0 | Department of Transport and Planning, Victoria |
 | montafonerbahn.png | montafonerbahn | [Montafonerbahn_Logo.svg](https://commons.wikimedia.org/wiki/File:Montafonerbahn_Logo.svg) | Public domain | Montafonerbahn (Unternehmen) |
-| mta.png | lirr, mnr | img/logos/mta.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| mta.png | lirr, mnr | img/logos/mta.svg (the car drawings' logo; see js/emblems.js), its circle drawn whole so the "M" that runs past its edge shows | Public domain | — |
 | nctd.png | coaster, sprinter | [North_County_Transit_District_notext.svg](https://commons.wikimedia.org/wiki/File:North_County_Transit_District_notext.svg) | Public domain | North County Transit District |
 | njt.png | njt | img/logos/njt.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
 | nordjyske.png | nordjyske | [Nj_logo_new.svg](https://commons.wikimedia.org/wiki/File:Nj_logo_new.svg) | Public domain | Unknown author |
