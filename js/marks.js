@@ -85,7 +85,7 @@ export function railroadTile(id, color, short = "") {
   const url = file && `url(img/marks/${esc(file)}.png?v=dev)`;
   const inner = file
     ? `<span class="rr-mark" style="-webkit-mask-image:${url};mask-image:${url}"></span>`
-    : /^\S{1,5}$/u.test(short) ? `<span class="rr-tile-name" style="font-size:${short.length <= 3 ? 17 : short.length === 4 ? 14 : 12}px">${esc(short)}</span>`
-    : '<svg viewBox="0 0 24 24" width="30" height="30"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9.5 13.5h.01M14.5 13.5h.01M9 16.5l-2 4M15 16.5l2 4"/></g></svg>';
+    : /^\S{1,5}$/u.test(short) ? `<span class="rr-tile-name" style="font-size:${short.length <= 3 ? 15 : short.length === 4 ? 13 : 11}px">${esc(short)}</span>`
+    : '<svg viewBox="0 0 24 24" width="26" height="26"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9.5 13.5h.01M14.5 13.5h.01M9 16.5l-2 4M15 16.5l2 4"/></g></svg>';
   return `<span class="rr-tile" style="background:${hex};color:${ink}" aria-hidden="true">${inner}</span>`;
 }
