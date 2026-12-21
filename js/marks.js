@@ -30,14 +30,14 @@ const MARKS = {
   merseyrail: ["merseyrail", 1.0], overground: ["overground", 1.23], swr: ["swr", 1.0], tfw: ["tfw", 1.02],
   thameslink: ["thameslink", 1.33], wmt: ["wmt", 1.04], arriva: ["arriva", 0.9], bdz: ["bdz", 4.04],
   bls: ["bls", 1.67], czarriva: ["arriva", 0.9], czcd: ["czcd", 1.54], czleo: ["leo", 0.6],
-  czregiojet: ["regiojet", 0.73], frecce: ["trenitalia", 2.04], hellenictrain: ["hellenictrain", 1.0],
+  czregiojet: ["regiojet", 0.73], frecce: ["trenitalia", 1.88], hellenictrain: ["hellenictrain", 1.0],
   hzpp: ["hzpp", 1.52], ic: ["ic", 2.58], italo: ["italo", 2.73], leo: ["leo", 0.6],
   leoexpresssk: ["leo", 0.6], lka: ["lka", 1.42], malopolskie: ["malopolskie", 3.58], mav: ["mav", 1.0],
   mazowieckie: ["mazowieckie", 1.0], montafonerbahn: ["montafonerbahn", 1.81], polregio: ["polregio", 1.46],
   regiojet: ["regiojet", 0.73], regiojetsk: ["regiojet", 0.73], sbahn: ["sbahn", 1.0], sbb: ["sbb", 1.6],
   sbbregio: ["sbb", 1.6], skm: ["skm", 4.29], skmt: ["skmt", 0.73], slaskie: ["slaskie", 3.92],
   sob: ["sob", 2.46], srbijavoz: ["srbijavoz", 2.52], transferoviar: ["transferoviar", 1.17],
-  trenitaliaic: ["trenitalia", 2.04], trenitaliareg: ["trenitalia", 2.04], trenord: ["trenord", 1.44],
+  trenitaliaic: ["trenitalia", 1.88], trenitaliareg: ["trenitalia", 1.88], trenord: ["trenord", 1.44],
   trentino: ["trentino", 2.48], uz: ["uz", 2.79], wielkopolskie: ["wielkopolskie", 1.96], zb: ["zb", 1.0],
   zssk: ["zssk", 1.52], cercanias: ["cercanias", 1.0], fertagus: ["fertagus", 0.98], fgc: ["fgc", 1.0],
   flytoget: ["flytoget", 2.44], malartag: ["malartag", 1.69], nordjyske: ["nordjyske", 2.38], ns: ["ns", 2.56],
@@ -46,6 +46,20 @@ const MARKS = {
 };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// The whole logo, text included, for the tile on a railroad's own page
+// (railroadTile), where a railroad shows none on a train's page because its
+// logo is only its name (img/marks/<name>-tile.png, 96px tall).
+const TILES = {
+  via: "via", brightline: "brightline", exo: "exo", go: "go", marc: "marc", metra: "metra", southshore: "southshore",
+  rtd: "rtd", caltrain: "caltrain", atrain: "atrain", tre: "tre", silverline: "silverline", texrail: "texrail",
+  upx: "upx", capmetro: "capmetro", efe: "efe", kci: "kci", ktmb: "ktm", ktmkomuter: "ktm", tehuia: "tehuia",
+  c2c: "c2c", lner: "lner", lumo: "lumo", lumowest: "lumo", scotrail: "scotrail", southern: "southern",
+  czgwtrain: "czgwtrain", eav: "eav", mob: "mob", obb: "obb", regionalps: "regionalps", thurbo: "thurbo", tpf: "tpf",
+  vivi: "vivi", cfl: "cfl", cplc: "cp", cplisboa: "cp", cpporto: "cp", cpreg: "cp", dsb: "dsb", vorestog: "dsb",
+  elron: "elron", goaheadnorge: "goaheadnorge", vr: "vr", mtrx: "vr", hsl: "vr", lokaltog: "lokaltog",
+  ouigo: "ouigo", renfe: "renfe", snalltaget: "snalltaget", ter: "ter", tgv: "tgv", vy: "vy",
+};
 
 export const hasMark = (id) => Boolean(MARKS[id]);
 
@@ -60,15 +74,17 @@ export function railroadMark(id, color = "") {
 
 // At the top of a railroad's own page: the logo on a rounded tile of the
 // railroad's color, like an app icon; white, or near-black on a light color.
+// A railroad whose logo is only its name shows that whole logo here (TILES).
 // A railroad without one shows its short name on the tile instead, when
 // it's one short word (its logo is usually that name: VIA, GO, DSB), else
 // a train.
 export function railroadTile(id, color, short = "") {
-  const m = MARKS[id], hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
+  const file = TILES[id] ? `${TILES[id]}-tile` : MARKS[id]?.[0], hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.62 ? "#1b1d21" : "#fff";
-  const inner = m
-    ? `<span class="rr-mark" style="-webkit-mask-image:url(img/marks/${esc(m[0])}.png?v=dev);mask-image:url(img/marks/${esc(m[0])}.png?v=dev)"></span>`
+  const url = file && `url(img/marks/${esc(file)}.png?v=dev)`;
+  const inner = file
+    ? `<span class="rr-mark" style="-webkit-mask-image:${url};mask-image:${url}"></span>`
     : /^\S{1,5}$/u.test(short) ? `<span class="rr-tile-name" style="font-size:${short.length <= 3 ? 17 : short.length === 4 ? 14 : 12}px">${esc(short)}</span>`
     : '<svg viewBox="0 0 24 24" width="30" height="30"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9.5 13.5h.01M14.5 13.5h.01M9 16.5l-2 4M15 16.5l2 4"/></g></svg>';
   return `<span class="rr-tile" style="background:${hex};color:${ink}" aria-hidden="true">${inner}</span>`;

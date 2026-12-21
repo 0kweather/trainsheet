@@ -749,7 +749,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-hero-text { min-width: 0; }
 .rr-hero h2 { overflow-wrap: break-word; }
 .rr-tile { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 13px; overflow: hidden; }
-.rr-tile .rr-mark { position: absolute; inset: 24% 17%; height: auto; margin: 0; }
+.rr-tile .rr-mark { position: absolute; inset: 22% 9%; height: auto; margin: 0; }
 .rr-tile-name { font-weight: 800; letter-spacing: -0.02em; line-height: 1; white-space: nowrap; }
 .hero-title { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
 .hero h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; }

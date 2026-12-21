@@ -94,3 +94,55 @@ The small one-color logos before a railroad's name on a train's page and a line'
 | wmt.png | wmt | [West_Midlands_Railway_Logo_2.svg](https://commons.wikimedia.org/wiki/File:West_Midlands_Railway_Logo_2.svg) | Public domain | West Midlands Railway |
 | zb.png | zb | [Zentralbahn_logo.svg](https://commons.wikimedia.org/wiki/File:Zentralbahn_logo.svg) | Public domain | Unknown author |
 | zssk.png | zssk | [%C5%BDelezni%C4%8Dn%C3%A1_spolo%C4%8Dnos%C5%A5_Slovensko_logo.svg](https://commons.wikimedia.org/wiki/File:%C5%BDelezni%C4%8Dn%C3%A1_spolo%C4%8Dnos%C5%A5_Slovensko_logo.svg) | Public domain | Unknown author |
+
+## Tiles
+
+The logo on the tile at the top of a railroad's own page, for railroads that show none on a train's page (their logo is only their name): the whole logo, made one color the same way, text included.
+
+| File | Used for | Made from | License | Author |
+|---|---|---|---|---|
+| via-tile.png | via | img/logos/via-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| brightline-tile.png | brightline | img/logos/brightline-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| exo-tile.png | exo | img/logos/exo.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| go-tile.png | go | img/logos/go-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| marc-tile.png | marc | img/logos/marc-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| metra-tile.png | metra | img/logos/metra-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| southshore-tile.png | southshore | img/logos/southshore.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| rtd-tile.png | rtd | img/logos/rtd-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| caltrain-tile.png | caltrain | img/logos/caltrain.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| atrain-tile.png | atrain | img/logos/atrain.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| tre-tile.png | tre | img/logos/tre-nolabel-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| silverline-tile.png | silverline | img/logos/silverline.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| texrail-tile.png | texrail | img/logos/tm-texrail.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| upx-tile.png | upx | img/logos/upx.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| capmetro-tile.png | capmetro | img/logos/capmetro-white.svg (the car drawings' logo; see js/emblems.js) | Public domain | — |
+| efe-tile.png | efe | [Logo_EFE.svg](https://commons.wikimedia.org/wiki/File:Logo_EFE.svg) | Public domain | EFE Trenes de Chile |
+| kci-tile.png | kci | [Logo_KAI_Commuter.svg](https://commons.wikimedia.org/wiki/File:Logo_KAI_Commuter.svg) | Public domain | PT Kereta Api Indonesia (Persero) |
+| ktm-tile.png | ktmb, ktmkomuter | [Keretapi_Tanah_Melayu_Berhad_Logo.svg](https://commons.wikimedia.org/wiki/File:Keretapi_Tanah_Melayu_Berhad_Logo.svg) | Public domain | Keretapi Tanah Melayu Berhad |
+| tehuia-tile.png | tehuia | [TeHuiaTrainlogo.jpg](https://commons.wikimedia.org/wiki/File:TeHuiaTrainlogo.jpg) | Public domain | Te Huia Train |
+| c2c-tile.png | c2c | [C2c_logo.svg](https://commons.wikimedia.org/wiki/File:C2c_logo.svg) | Public domain | c2c |
+| lner-tile.png | lner | [LNER_Logo.svg](https://commons.wikimedia.org/wiki/File:LNER_Logo.svg) | Public domain | ™/®London North Eastern Railway |
+| lumo-tile.png | lumo, lumowest | [LumoLogo.png](https://commons.wikimedia.org/wiki/File:LumoLogo.png) | Public domain | Lumo |
+| scotrail-tile.png | scotrail | [Scotrail_new_logo.png](https://commons.wikimedia.org/wiki/File:Scotrail_new_logo.png) | CC BY-SA 4.0 | Scotland Transport, ScotRail |
+| southern-tile.png | southern | [Southern_toc_logo.png](https://commons.wikimedia.org/wiki/File:Southern_toc_logo.png) | Public domain | Go-Ahead Group |
+| czgwtrain-tile.png | czgwtrain | [GWTR_logo.svg](https://commons.wikimedia.org/wiki/File:GWTR_logo.svg) | CC BY-SA 4.0 | Petternewton |
+| eav-tile.png | eav | [EAV_Logo.svg](https://commons.wikimedia.org/wiki/File:EAV_Logo.svg) | Public domain | Ente Autonomo Volturno S.r.l. - upload. Giov.c |
+| mob-tile.png | mob | [MOB_Compagnie_du_Chemin_de_Fer_Montreux_Oberland_Bernois.svg](https://commons.wikimedia.org/wiki/File:MOB_Compagnie_du_Chemin_de_Fer_Montreux_Oberland_Bernois.svg) | Public domain | MOB |
+| obb-tile.png | obb | [Logo_%C3%96BB.svg](https://commons.wikimedia.org/wiki/File:Logo_%C3%96BB.svg) | Public domain | ™/®Österreichische Bundesbahnen |
+| regionalps-tile.png | regionalps | [Logo_RegionAlps.svg](https://commons.wikimedia.org/wiki/File:Logo_RegionAlps.svg) | Public domain | Unknown author |
+| thurbo-tile.png | thurbo | [Thurbo_2009_logo.svg](https://commons.wikimedia.org/wiki/File:Thurbo_2009_logo.svg) | Public domain | Unknown author |
+| tpf-tile.png | tpf | [Logo_TPF.svg](https://commons.wikimedia.org/wiki/File:Logo_TPF.svg) | Public domain | Unknown author |
+| vivi-tile.png | vivi | [Vivi_Latvia_(2023).png](https://commons.wikimedia.org/wiki/File:Vivi_Latvia_(2023).png) | Public domain | Dizaina studija Teika |
+| cfl-tile.png | cfl | [Logo_CFL_Luxembourg_%282022%29.svg](https://commons.wikimedia.org/wiki/File:Logo_CFL_Luxembourg_%282022%29.svg) | Public domain | CFL |
+| cp-tile.png | cplc, cplisboa, cpporto, cpreg | [Logo-Comboios-de-Portugal.svg](https://commons.wikimedia.org/wiki/File:Logo-Comboios-de-Portugal.svg) | Public domain | José Santa-Bárbara (logo) Andreuvv |
+| dsb-tile.png | dsb, vorestog | [DSB_company_logo.svg](https://commons.wikimedia.org/wiki/File:DSB_company_logo.svg) | Public domain | DSB |
+| elron-tile.png | elron | [Elron_logo.png](https://commons.wikimedia.org/wiki/File:Elron_logo.png) | Public domain | Elron |
+| goaheadnorge-tile.png | goaheadnorge | [Go-Ahead_Nordic_logo.svg](https://commons.wikimedia.org/wiki/File:Go-Ahead_Nordic_logo.svg) | Public domain | Go-Ahead Nordic |
+| vr-tile.png | vr, mtrx, hsl | [VR_logo_green.svg](https://commons.wikimedia.org/wiki/File:VR_logo_green.svg) | Public domain | VR Matkalla |
+| lokaltog-tile.png | lokaltog | [Lokaltog_logo.svg](https://commons.wikimedia.org/wiki/File:Lokaltog_logo.svg) | Public domain | — |
+| ouigo-tile.png | ouigo | [TGV_Ouigo_2013_logo.svg](https://commons.wikimedia.org/wiki/File:TGV_Ouigo_2013_logo.svg) | Public domain | Agence Carré noir |
+| renfe-tile.png | renfe | [Logotipo_-_Renfe_Operadora.svg](https://commons.wikimedia.org/wiki/File:Logotipo_-_Renfe_Operadora.svg) | Public domain | ™/®Renfe |
+| snalltaget-tile.png | snalltaget | [Sn%C3%A4llt%C3%A5get_Logo.png](https://commons.wikimedia.org/wiki/File:Sn%C3%A4llt%C3%A5get_Logo.png) | Public domain | Transdev |
+| ter-tile.png | ter | [Logo_TER.svg](https://commons.wikimedia.org/wiki/File:Logo_TER.svg) | Public domain | SNCF |
+| tgv-tile.png | tgv | [TGV_inOui_logo_RDT.svg](https://commons.wikimedia.org/wiki/File:TGV_inOui_logo_RDT.svg) | Public domain | SNCF, uploaded by Jackdude101 |
+| vy-tile.png | vy | [Vy_logo.svg](https://commons.wikimedia.org/wiki/File:Vy_logo.svg) | Public domain | Vy |
