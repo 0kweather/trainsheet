@@ -26,6 +26,7 @@ export default {
   "Tap for details": "Touchez pour les détails",
   "Construction here, trains running": "Travaux ici, trains en circulation",
   "Construction on this stretch, trains running": "Travaux sur ce tronçon, trains en circulation",
+  "As posted by {railroad} on {date}": "Tel que publié par {railroad} le {date}",
   // ----- Page and settings -----
   "Loading Trainsheet": "Chargement de Trainsheet",
   "Map of live train positions": "Carte des trains en temps réel",

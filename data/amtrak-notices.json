@@ -1,0 +1,152 @@
+{
+  "about": "Amtrak's service advisories, kept by hand from https://www.amtrak.com/service-alerts-and-notices (Amtrak publishes no feed of them). Each summary is ours; the url is Amtrak's own page. station: an Amtrak station code; route: a line its trains report; from/to: dates as posted (to null when open-ended or only approximate); construction: drawn on the map as work that leaves trains running. Refresh by reading the page again and updating posted.",
+  "posted": "2026-12-21",
+  "source": "https://www.amtrak.com/service-alerts-and-notices",
+  "notices": [
+    {
+      "id": "alexandria-checked-baggage",
+      "station": "ALX",
+      "title": "Alexandria Station Will No Longer Accept Checked Baggage",
+      "from": "2026-04-20", "to": null,
+      "construction": true,
+      "cause": "Station improvement project",
+      "summary": "No checked baggage at Alexandria while Virginia Railway Express rebuilds the station in phases; carry-on allowances still apply, and Washington Union Station still checks bags. Agents and signs guide passengers to the trains during the work.",
+      "url": "https://www.amtrak.com/alert/alexandria-station-checked-baggage-update.html"
+    },
+    {
+      "id": "alexandria-street-closure",
+      "station": "ALX",
+      "title": "Alexandria Station Street Closure",
+      "from": "2026-10-16", "to": "2026-10-26",
+      "construction": false,
+      "summary": "The street in front of Alexandria Union Station is closed: no parking, pick-up or drop-off at the entrance. Rideshares use Diagonal Road; King Street Metro station is a short walk away.",
+      "url": "https://www.amtrak.com/alert/alexandria-station-street-closure.html"
+    },
+    {
+      "id": "boston-south-restrooms",
+      "station": "BOS",
+      "title": "Boston South Station Restroom Improvement Project",
+      "from": "2026-08-28", "to": null,
+      "construction": true,
+      "cause": "Restroom improvements",
+      "summary": "The public restrooms inside South Station are closed for construction. Temporary restrooms are set up on Atlantic Avenue.",
+      "url": "https://www.amtrak.com/alert/boston-south-station-restroom-improvement-project.html"
+    },
+    {
+      "id": "deland-cashless",
+      "station": "DLD",
+      "title": "DeLand, FL (DLD) Cashless Transactions",
+      "from": "2026-08-01", "to": null,
+      "construction": true,
+      "cause": "Accessibility improvements",
+      "summary": "DeLand takes cards only, no cash, for about six months while an accessibility project is under way. Winter Park, Orlando and Kissimmee still take cash.",
+      "url": "https://www.amtrak.com/alert/deland-station-cashless-transactions.html"
+    },
+    {
+      "id": "grand-junction-winter-hours",
+      "station": "GJT",
+      "title": "Grand Junction, CO - Winter Hours",
+      "from": "2026-12-08", "to": "2027-03-15",
+      "construction": false,
+      "summary": "Grand Junction station is open 8:45 am to 5:15 pm daily over the winter.",
+      "url": "https://www.amtrak.com/alert/grand-junction-winter-hours.html"
+    },
+    {
+      "id": "kingston-bridge-replacement",
+      "station": "KIN",
+      "title": "Kingston Station Bridge Replacement",
+      "from": "2026-11-20", "to": null,
+      "construction": true,
+      "cause": "Route 138 bridge replacement",
+      "summary": "Rhode Island DOT is replacing the Route 138 bridge beside the station, for about a year. Cars reach the station only from the south end of Railroad Avenue; part of Railroad Avenue under the bridge is closed, and people parking in the north overflow lot cross Route 138 at a new signal. Allow extra time.",
+      "url": "https://www.amtrak.com/alert/kingston-station-bridge-replacement.html"
+    },
+    {
+      "id": "latrobe-construction",
+      "station": "LAB",
+      "title": "Latrobe Station Construction",
+      "from": "2026-10-12", "to": null,
+      "construction": true,
+      "cause": "Accessibility improvements",
+      "summary": "Amtrak is rebuilding Latrobe station for accessibility: a new platform, lighting, ramps and walkways, shelter, parking and signs. Some services and amenities may be limited during the work, and the station has no accessible facilities for now.",
+      "url": "https://www.amtrak.com/alert/latrobe-station-construction.html"
+    },
+    {
+      "id": "ottumwa-parking",
+      "station": "OTM",
+      "title": "Ottumwa, IA Parking Lot Undergoing Construction",
+      "from": "2026-09-04", "to": null,
+      "construction": true,
+      "cause": "Station improvements",
+      "summary": "No long-term parking at Ottumwa until further notice while the parking lot is rebuilt. Get dropped off and picked up if you can, or park nearby.",
+      "url": "https://www.amtrak.com/alert/ottumwa-parking-lot-construction.html"
+    },
+    {
+      "id": "providence-railroad-street-entrance",
+      "station": "PVD",
+      "title": "Providence, RI Railroad Street Entrance Closure",
+      "from": "2026-11-30", "to": null,
+      "construction": true,
+      "cause": "Station renovations",
+      "summary": "The Railroad Street main entrance at Providence is closed for construction, for about three weeks. The Gaspee Street entrance is the accessible way in; the other entrances stay open.",
+      "url": "https://www.amtrak.com/alert/providence-ri-railroad-street-entrance-closure.html"
+    },
+    {
+      "id": "providence-garage-elevator",
+      "station": "PVD",
+      "title": "Providence, RI Parking Garage Elevator Access Unavailable",
+      "from": "2026-10-27", "to": null,
+      "construction": true,
+      "cause": "Station renovations",
+      "summary": "The elevator between the parking garage and Providence station is out of service for about two months during the renovations. Anyone needing an elevator should use another downtown garage.",
+      "url": "https://www.amtrak.com/alert/providence-ri-parking-garage-elevator-access-unavailable.html"
+    },
+    {
+      "id": "quantico-base-access",
+      "station": "QAN",
+      "title": "Quantico Station Requires Credentials to Access",
+      "from": null, "to": null,
+      "construction": false,
+      "summary": "Quantico station is on the Marine Corps base: every traveler needs DBIDS credentials to get in, and military police check IDs. Fredericksburg and Woodbridge are the nearest other stations.",
+      "url": "https://www.amtrak.com/alert/quantico-base-access.html"
+    },
+    {
+      "id": "rome-waiting-room",
+      "station": "ROM",
+      "title": "Rome Station Waiting Room Closed",
+      "from": null, "to": null,
+      "construction": true,
+      "cause": "Station construction",
+      "summary": "The waiting room at Rome is closed for construction until further notice. The restrooms and platforms stay open.",
+      "url": "https://www.amtrak.com/alert/rome-station-waiting-room-closed.html"
+    },
+    {
+      "id": "oakland-coliseum-capitol-corridor",
+      "station": "OAC",
+      "route": "Capitol Corridor",
+      "title": "Modified Capitol Corridor Service at Oakland-Coliseum Station",
+      "from": "2026-10-26", "to": "2027-01-01",
+      "construction": false,
+      "summary": "Because of a lighting problem at Oakland-Coliseum, some Capitol Corridor trains don't stop there: trains 521, 547 and 550 on weekdays, and 746, 747 and 748 on weekends.",
+      "url": "https://www.amtrak.com/alert/modified-capitol-corridor-service-oakland-coliseum-station.html"
+    },
+    {
+      "id": "keystone-holiday-reservations",
+      "route": "Keystone Service",
+      "title": "Keystone Service Reservations Required During Holiday Travel Period",
+      "from": "2026-12-22", "to": "2027-01-01",
+      "construction": false,
+      "summary": "Every Keystone Service train needs a reservation over the holidays, December 22 to January 1 (and November 23 to 30), as on every weekend. Monthly and ten-ride ticket holders don't need one.",
+      "url": "https://www.amtrak.com/alert/keystone-service-reservations-required-during-holiday-period.html"
+    },
+    {
+      "id": "pacific-surfliner-tides",
+      "route": "Pacific Surfliner",
+      "title": "Pacific Surfliner Travel Advisory: Potential Service Changes",
+      "from": null, "to": null,
+      "construction": false,
+      "summary": "High tides and other weather can disrupt Pacific Surfliner service without warning. Check Amtrak or Pacific Surfliner for updates; booked travelers are told by call, text or email if their trip changes.",
+      "url": "https://www.amtrak.com/alert/pacific-surfliner-potential-service-changes.html"
+    }
+  ]
+}

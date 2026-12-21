@@ -1414,6 +1414,7 @@ function workRingImage() {
 // it lists.
 function workPlace(w) {
   const ends = disruptionEnds(w);
+  if (ends && !state.rail) return null; // a stretch: traced once the track is in
   if (ends) {
     const [p, q] = ends;
     const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, w.agency), state.rail.snap([q.lon, q.lat], 1500, w.agency), w.agency);
@@ -1443,7 +1444,7 @@ function stationsAlong(agency, coords) {
   return out.sort((x, y) => x.at - y.at).map((x) => x.st);
 }
 function workFeatures() {
-  if (!state.rail || !state.stations.size) return [];
+  if (!state.stations.size) return [];
   if (!workGeo) {
     workPlaces.clear();
     workGeo = works.flatMap((w) => {
@@ -1515,11 +1516,15 @@ function frameWork(w) {
     workToFrame = w.id;
     const pts = disruptionEnds(w) || w.stops.map((id) => state.stopPos.get(stopKey(w.agency, id))).filter(Boolean);
     for (const p of pts) b.extend([p.lon, p.lat]);
-    if (!b.isEmpty()) frameBounds(b, 13);
+    if (pts.length > 1) frameBounds(b, 13);
+    else if (pts.length) map.flyTo({ center: [pts[0].lon, pts[0].lat], zoom: 12.5, padding: panelPadding(), duration: 900 });
     return;
   }
-  if (place.kind === "line") for (const c of place.coords) b.extend(c);
-  else b.extend([stationPos(place.st).lon, stationPos(place.st).lat]);
+  if (place.kind === "station") {
+    const at = stationPos(place.st);
+    return void map.flyTo({ center: [at.lon, at.lat], zoom: Math.max(Math.min(map.getZoom(), 14), 12.5), padding: panelPadding(), duration: 900 });
+  }
+  for (const c of place.coords) b.extend(c);
   frameBounds(b, 13);
 }
 
@@ -1570,7 +1575,8 @@ function renderWork() {
   // Its lines, by the names its stations' timetables give them.
   const lines = new Set();
   for (const st of sts) for (const m of st.members) if (m.agency === w.agency) for (const l of m.lines || []) if (!w.routes.length || aboutLine(w, l)) lines.add(l);
-  const lineLinks = [...lines].sort().map((l) => `<button type="button" class="hero-link work-line" data-open-line="${esc(l)}" data-line-railroad="${w.agency}" style="--hc:${lineColorOf(w.agency, l)}">${lineMark(w.agency, l)}<span>${esc(l)}</span><span class="hero-go" aria-hidden="true">›</span></button>`).join("");
+  // (A busy station's work names its first few: Boston South has a dozen.)
+  const lineLinks = [...lines].sort().slice(0, 4).map((l) => `<button type="button" class="hero-link work-line" data-open-line="${esc(l)}" data-line-railroad="${w.agency}" style="--hc:${lineColorOf(w.agency, l)}">${lineMark(w.agency, l)}<span>${esc(l)}</span><span class="hero-go" aria-hidden="true">›</span></button>`).join("");
   const delay = w.delay && (w.delay[0] ? T("{a}–{b} min late", { a: w.delay[0], b: w.delay[1] }) : T("Up to {n} min late", { n: w.delay[1] }));
   const chips = [`<span class="work-chip good">${esc(T("Trains running"))}</span>`,
     w.oneTrack ? `<span class="work-chip">${esc(T("One track"))}</span>` : "",
@@ -1593,7 +1599,8 @@ function renderWork() {
   const body = String(w.description || "").trim().replace(/\r/g, "");
   const notice = `<section class="rr-sec"><h3 class="section-title">${esc(T("From {railroad}", { railroad: a.short || a.name }))}</h3>
     <div class="work-notice"><p><strong>${esc(w.header)}</strong></p>${body && body !== w.header ? `<p>${esc(body.length > 900 ? `${body.slice(0, 900)}…` : body).replace(/\n+/g, "<br>")}</p>` : ""}
-    ${w.url ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(T("The railroad’s notice"))} ›</a>` : ""}</div></section>`;
+    ${w.url ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(T("The railroad’s notice"))} ›</a>` : ""}
+    ${w.posted ? `<p class="work-posted">${esc(T("As posted by {railroad} on {date}", { railroad: a.short || a.name, date: dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(Date.parse(`${w.posted}T12:00:00`)) }))}</p>` : ""}</div></section>`;
   renderParts(el, `work:${w.id}`, [hero, when, trains, notice]);
 }
 

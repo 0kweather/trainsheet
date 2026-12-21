@@ -11,6 +11,7 @@
 //            routes: [line names it's about, as stations list their lines] }].
 
 import { loadMtaStatic } from "./sources.js?v=dev";
+import { amtrakNotices } from "./notices.js?v=dev";
 
 const CACHE_MS = 2 * 60 * 1000;
 const cache = new Map(); // url -> { at, data }
@@ -191,8 +192,19 @@ async function mbtaWorks() {
   return out;
 }
 
+// Amtrak's, from its advisories kept by hand (notices.js amtrakNotices):
+// those about construction at a station.
+async function amtrakWorks() {
+  const { posted, notices } = await amtrakNotices();
+  return notices.filter((n) => n.construction && n.station).map((n) => ({
+    id: `work:amtrak:${n.id}`, agency: "amtrak", header: n.title, description: n.summary, url: n.url,
+    stops: [n.station], between: null, line: null, routes: [], periods: [{ start: n.from, end: n.to }],
+    until: "", cause: n.cause || "", delay: null, oneTrack: false, skips: false, posted,
+  }));
+}
+
 export async function loadWorks() {
-  const lists = await Promise.all([mtaWorks("lirr"), mtaWorks("mnr"), mbtaWorks()].map((p) => p.catch((err) => {
+  const lists = await Promise.all([mtaWorks("lirr"), mtaWorks("mnr"), mbtaWorks(), amtrakWorks()].map((p) => p.catch((err) => {
     console.warn("construction", err);
     return [];
   })));

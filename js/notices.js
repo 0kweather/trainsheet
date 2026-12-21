@@ -57,9 +57,36 @@ async function mbtaNotices(t) {
   return out;
 }
 
+// ---------- Amtrak's advisories ----------
+// Amtrak publishes its service advisories only as pages on amtrak.com, with
+// no feed, so they're kept by hand in data/amtrak-notices.json (summaries
+// with links to Amtrak's pages; "posted" is when they were last read).
+// Returns { posted, notices } with only those in effect now or within three
+// days: each { id, station?, route?, title, from, to, construction, cause,
+// summary, url }, from/to as ms (to the end of its last day, Eastern).
+let amtrakList = null, amtrakAt = 0;
+const easternDay = (date, end) => Date.parse(`${date}T${end ? "23:59:59" : "00:00:00"}-05:00`);
+export async function amtrakNotices() {
+  if (!amtrakList || Date.now() - amtrakAt > 30 * 60 * 1000) {
+    amtrakAt = Date.now();
+    amtrakList = fetch("data/amtrak-notices.json?v=dev").then((r) => r.json()).catch(() => ({ notices: [] }));
+  }
+  const data = await amtrakList, now = Date.now();
+  const notices = (data.notices || []).map((n) => ({ ...n, from: n.from ? easternDay(n.from) : null, to: n.to ? easternDay(n.to, true) : null }))
+    .filter((n) => (n.to == null || n.to >= now) && (n.from == null || n.from <= now + 3 * 864e5));
+  return { posted: data.posted || null, notices };
+}
+const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+const sameRoute = (a, b) => Boolean(a && b) && (squash(a).includes(squash(b)) || squash(b).includes(squash(a)));
+
 export async function trainNotices(t) {
   let list = [];
   if (t.alerts?.length) list = t.alerts.map((a) => ({ header: a, description: "", scope: "train" }));
+  // Amtrak's advisories about its line ("Keystone Service reservations required").
+  if (t.agency === "amtrak" && t.route) {
+    const { notices } = await amtrakNotices();
+    list = list.concat(notices.filter((n) => sameRoute(n.route, t.route)).map((n) => ({ header: n.title, description: n.summary, url: n.url, scope: "line" })));
+  }
   else if (t.agency === "lirr" || t.agency === "mnr") list = await mtaNotices(t, t.agency);
   else if (t.agency === "mbta") list = await mbtaNotices(t);
   // Same text listed twice (once per direction or stop) shows once.
@@ -92,6 +119,12 @@ export async function stationNotices(st) {
         .map((e) => e.alert)
         .filter((a) => a && activeNow(a.active_period) && (a.informed_entity || []).some((x) => x.stop_id === m.id))
         .map((a) => ({ header: english(a.header_text), description: english(a.description_text), url: null }));
+    }
+    // Amtrak's advisories about the station, but for construction, which
+    // the station's page shows as a piece of work of its own (js/app.js).
+    if (m.agency === "amtrak") {
+      const { notices } = await amtrakNotices();
+      return notices.filter((n) => n.station === m.id && !n.construction).map((n) => ({ header: n.title, description: n.summary, url: n.url }));
     }
     return [];
   }).map((p) => p.catch(() => [])));

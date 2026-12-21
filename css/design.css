@@ -839,6 +839,7 @@ kbd {
 .work-notice p { margin: 0 0 var(--s2); overflow-wrap: anywhere; }
 .work-notice strong { color: var(--text); font-weight: 600; }
 .work-notice a { color: var(--accent); text-decoration: none; font-weight: 500; }
+.work-notice .work-posted { margin: var(--s2) 0 0; font-size: var(--fs-xs); }
 
 /* ---------- Account: signing in and a rider's trips (js/account.js) ---------- */
 
