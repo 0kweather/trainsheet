@@ -2,9 +2,11 @@
 // right now (service suspended, or buses replacing trains), for drawing on
 // the map. From the MTA's LIRR and Metro-North alerts (by their alert type:
 // "Suspended", "Part Suspended", "Substitute Buses", planned or not) and the
-// MBTA's commuter rail alerts (effect SUSPENSION or SHUTTLE). Each names the
-// stations it covers, or the two it's between in its heading, or, for a
-// whole MBTA line suspended, just the line.
+// MBTA's commuter rail alerts (effect SUSPENSION or SHUTTLE), NS's planned
+// works with buses or no trains (nsPlanned) and Norway's railroads' notices
+// of a line closed for work (norwayPlanned). Each names the stations it
+// covers, or the two it's between in its heading, or, for a whole MBTA line
+// suspended, just the line.
 //
 // Returns [{ id, agency, header, description, url, buses, stops: [stop ids],
 //            between: [name, name] | null, line: "Needham" | null,
@@ -12,6 +14,8 @@
 
 import { loadMtaStatic } from "./sources.js?v=dev";
 import { amtrakNotices } from "./notices.js?v=dev";
+import { norm } from "./stations.js?v=dev";
+import { lang } from "./i18n.js?v=dev";
 
 const CACHE_MS = 2 * 60 * 1000;
 const cache = new Map(); // url -> { at, data }
@@ -94,14 +98,16 @@ async function mbtaDisruptions() {
 const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(line|branch)$/, "");
 export const aboutLine = (d, line) => d.routes.some((r) => squash(line).includes(squash(r)) || squash(r).includes(squash(line)));
 
-export async function loadDisruptions() {
-  const lists = await Promise.all([mtaDisruptions("lirr"), mtaDisruptions("mnr"), mbtaDisruptions()].map((p) => p.catch((err) => {
+export async function loadDisruptions(relay) {
+  const closed = (list) => list.filter((x) => x.closed && activeMs(x.periods)).map(({ closed, periods, until, cause, delay, oneTrack, skips, at, ...d }) => d);
+  const lists = await Promise.all([mtaDisruptions("lirr"), mtaDisruptions("mnr"), mbtaDisruptions(),
+    nsPlanned(relay).then(closed), norwayPlanned().then(closed)].map((p) => p.catch((err) => {
     console.warn("disruptions", err);
     return [];
   })));
   // The same notice listed twice (once per direction) draws once.
-  const seen = new Set();
-  return lists.flat().filter((d) => d.header && !seen.has(`${d.agency}|${d.header}`) && seen.add(`${d.agency}|${d.header}`));
+  const seen = new Set(), key = (d) => `${d.agency}|${d.header}|${d.between || ""}`;
+  return lists.flat().filter((d) => d.header && !seen.has(key(d)) && seen.add(key(d)));
 }
 
 // ---------- Construction ----------
@@ -203,11 +209,105 @@ async function amtrakWorks() {
   }));
 }
 
-export async function loadWorks() {
-  const lists = await Promise.all([mtaWorks("lirr"), mtaWorks("mnr"), mbtaWorks(), amtrakWorks()].map((p) => p.catch((err) => {
+export async function loadWorks(relay) {
+  const running = (list) => list.filter((x) => !x.closed && onOrSoon(x.periods)).map(({ closed, buses, ...w }) => w);
+  const lists = await Promise.all([mtaWorks("lirr"), mtaWorks("mnr"), mbtaWorks(), amtrakWorks(),
+    nsPlanned(relay).then(running), norwayPlanned().then(running)].map((p) => p.catch((err) => {
     console.warn("construction", err);
     return [];
   })));
-  const seen = new Set();
-  return lists.flat().filter((w) => w.header && !seen.has(`${w.agency}|${w.header}`) && seen.add(`${w.agency}|${w.header}`));
+  const seen = new Set(), key = (w) => `${w.agency}|${w.header}|${w.between || w.at || ""}`;
+  return lists.flat().filter((w) => w.header && !seen.has(key(w)) && seen.add(key(w)));
+}
+
+// ---------- Planned works in the Netherlands and Norway ----------
+// Both give each piece of work as one notice, closures and works alike:
+// these read them into the same shape, with closed (no trains, or buses)
+// and buses, for loadDisruptions (closed, on now) and loadWorks (not
+// closed, on now or soon). A work at one station names it in at (its name,
+// as the railroad's stations are named), not stops.
+const activeMs = (periods, now = Date.now()) => !periods.length || periods.some((p) => (p.start == null || p.start <= now) && (p.end == null || p.end >= now));
+const planned = (agency, id, header, description, url, periods, place) => ({
+  id, agency, header, description, url, stops: [], between: place.between || null, at: place.at || "",
+  line: null, routes: [], periods, until: "", cause: "", delay: null, oneTrack: false, skips: false,
+  closed: !!place.closed, buses: !!place.buses,
+});
+
+// NS's, from OVapi's alerts through the relay (/feed/nlworks, relay/feeds/
+// nl.js). The Dutch text says where and what, one clause each: "tussen
+// Gouda en Woerden rijden er bussen" (buses: closed), "van Eindhoven
+// Centraal naar Breda rijden er geen Intercity's" (fewer trains: a work),
+// "van, via en naar Amsterdam Zuid rijden er minder treinen" (at a station).
+// Changes to the international timetable for work further on are left out.
+const NS_CLAUSE = /^(?:tussen (.+?) en (.+?)|van (?!, via)(.+?) naar (.+?)|van, via en naar (.+?)) (?:rijden|rijdt|is|zijn)\b(.*)$/;
+function nsClauses(text) {
+  const body = String(text || "").replace(/^Door werkzaamheden[^:]*:\s*/i, "").replace(/\.\s*$/, "");
+  return body.split(/ en (?=(?:tussen|van) )/).map((c) => NS_CLAUSE.exec(c.trim())).filter(Boolean).flatMap((m) => {
+    const rest = m[6] || "";
+    if (/internationale/.test(rest)) return [];
+    const buses = /bussen|vervangend vervoer/.test(rest);
+    const closed = buses || /\bgeen treinen\b/.test(rest) && !/hogesnelheidslijn/.test(rest);
+    if (m[5]) { // at a station: only where some trains still run
+      return closed && !/aangepast|minder/.test(rest) ? [] : [{ at: m[5] }];
+    }
+    return [{ between: [m[1] || m[3], m[2] || m[4]], closed, buses }];
+  });
+}
+async function nsPlanned(relay) {
+  if (!relay) return [];
+  const data = await getJson(`${relay.replace(/\/$/, "")}/feed/nlworks`);
+  const pick = (t) => t?.[lang] || t?.en || t?.nl || "";
+  return (data.works || []).flatMap((w) => {
+    const periods = w.periods.map(([s, e]) => ({ start: s ? s * 1000 : null, end: e ? e * 1000 : null }));
+    return nsClauses(w.desc?.nl).map((place, i) => planned("ns", `work:ns:${w.id}:${i}`, pick(w.header).replace(/\.$/, ""), pick(w.desc),
+      "https://www.ns.nl/en/travel-information/current-situation-on-the-tracks/", periods, place));
+  });
+}
+
+// Norway's (Vy, Go-Ahead Nordic, SJ Nord, Flytoget, and Bane NOR's own), from
+// Entur's journey planner, which answers the page itself: a notice whose
+// words are about work on the line or at a station. "between Kristiansand
+// and Gjerstad" (or "mellom ... og ...") is the stretch, a stop place the
+// station; closed ("stengt", "buss for tog") when trains don't run.
+const ENTUR = "https://api.entur.io/journey-planner/v3/graphql";
+const NO_AGENCIES = { VYG: "vy", GOA: "goaheadnorge", SJN: "sjnord", FLT: "flytoget" };
+const NO_WORK = /vedlikehold|arbeid|anlegg|bygging|oppgrader|fornyelse|utbedr|maintenance|engineering work|construction|track work/i;
+const MELLOM = /\bmellom\s+(.+?)\s+og\s+(.+?)(?=[,.;:()]|\s+(?:for|på|i|fra|til|grunnet|pga|på grunn)\b|$)/i;
+const SITUATIONS = `{ situations(codespaces:["BNR","VYG","GOA","SJN","FLT"]) { situationNumber summary{value language}
+  description{value language} infoLinks{uri} validityPeriod{startTime endTime}
+  affects{ __typename ... on AffectedStopPlace{ stopPlace{ name } } ... on AffectedStopPlaceOnLine{ stopPlace{ name } } } } }`;
+let noStations = null; // agency -> Set of its stations' names (norm), from data/regions/no
+async function norwayPlanned() {
+  const hit = cache.get(ENTUR);
+  let data = hit && Date.now() - hit.at < CACHE_MS ? hit.data : null;
+  if (!data) {
+    const res = await fetch(ENTUR, { method: "POST", headers: { "Content-Type": "application/json", "ET-Client-Name": "trainsheet-livemap" }, body: JSON.stringify({ query: SITUATIONS }) });
+    data = await res.json();
+    cache.set(ENTUR, { at: Date.now(), data });
+  }
+  const sits = (data.data?.situations || []).filter((x) => NO_WORK.test([...x.summary, ...x.description].map((t) => t.value).join("\n")));
+  if (!sits.length) return [];
+  noStations ??= fetch("data/regions/no/stations.json?v=dev").then((r) => r.json()).then((d) =>
+    Object.fromEntries(Object.entries(d).map(([a, list]) => [a, new Set(list.map((st) => norm(st[1])))]))).catch(() => ({}));
+  const names = await noStations;
+  const text = (list, want) => (list.find((t) => t.language === want) || list.find((t) => t.language === "no") || list[0])?.value || "";
+  return sits.flatMap((x) => {
+    const want = lang === "fr" ? "en" : lang;
+    const all = [...x.summary, ...x.description].map((t) => t.value).join("\n");
+    const between = betweenNames(text(x.description, "en")) || (MELLOM.exec(text(x.description, "no")) || []).slice(1, 3);
+    const stop = x.affects.map((a) => a.stopPlace?.name).find(Boolean)?.replace(/\s+(stasjon|holdeplass)$/i, "");
+    const place = between?.length === 2 ? { between } : stop ? { at: stop } : null;
+    if (!place) return [];
+    // The railroad: the notice's own, else (Bane NOR's) the one whose stations it names.
+    const want_names = place.between || [place.at];
+    const own = NO_AGENCIES[x.situationNumber.split(":")[0]];
+    const agency = [own, ...Object.keys(names)].filter(Boolean).find((a) => want_names.every((n) => names[a]?.has(norm(n)))) || own;
+    if (!agency) return [];
+    place.closed = place.between && /stengt|closed|buss for tog|replacement bus|innstilt|no trains/i.test(all);
+    place.buses = place.closed && /buss|bus\b/i.test(all);
+    const v = x.validityPeriod || {};
+    const periods = [{ start: v.startTime ? Date.parse(v.startTime) : null, end: v.endTime ? Date.parse(v.endTime) : null }];
+    return [planned(agency, `work:${agency}:${x.situationNumber.split(":").pop()}`, text(x.summary, want), text(x.description, want),
+      x.infoLinks?.[0]?.uri || null, periods, place)];
+  });
 }

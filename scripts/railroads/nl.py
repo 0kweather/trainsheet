@@ -354,8 +354,13 @@ RAIL = {"region": "nl", "bbox": BBOX, "network": "ns"}
 # and service day. No positions: vehiclePositions.pb has no trains.
 SOURCES = [{"id": "nl", "agencies": list(AGENCIES), "format": "json", "interval": 60, "relay": True, "needsKey": False,
             "scope": "view"}]
-RELAY = {"nl": {"ttl": 60}}
+# nlworks: NS's planned engineering works (OVapi's alerts.pb, the ones
+# numbered "I+:LAB3:..."), compacted (compact_works); a feed of its own, no
+# source's: js/disruptions.js reads it.
+RELAY = {"nl": {"ttl": 60}, "nlworks": {"ttl": 600}}
 TRAIN_UPDATES = "https://gtfs.ovapi.nl/nl/trainUpdates.pb"
+ALERTS = "https://gtfs.ovapi.nl/nl/alerts.pb"
+LANGS = ("nl", "en", "fr")
 
 
 def _varint(b, i):
@@ -448,12 +453,62 @@ def compact(feed):
     return {"at": at, "trips": trips}
 
 
+def compact_works(feed):
+    """The relay's nlworks answer from the alerts protobuf (bytes):
+    {at, works: [{id, periods: [[start, end (0: open)]], header: {nl, en, fr},
+    desc: {nl, en, fr}}]}, sorted by id."""
+    at, works = 0, []
+    text = lambda v: feed[v[0]:v[1]].decode()
+
+    def texts(v):
+        out = {}
+        for tf, tw, tv in _fields(feed, *v):
+            if tf != 1 or tw != 2:
+                continue
+            t = dict((yf, text(yv)) for yf, yw, yv in _fields(feed, *tv) if yf in (1, 2) and yw == 2)
+            if t.get(2) in LANGS and t[2] not in out:
+                out[t[2]] = t.get(1, "")
+        return {lang: out[lang] for lang in LANGS if lang in out}
+
+    for f, w, v in _fields(feed):
+        if f == 1 and w == 2:
+            at = next((hv for hf, hw, hv in _fields(feed, *v) if hf == 3 and hw == 0), at)
+        if f != 2 or w != 2:
+            continue
+        eid, alert = "", None
+        for ef, ew, ev in _fields(feed, *v):
+            if ef == 1 and ew == 2:
+                eid = text(ev)
+            elif ef == 5 and ew == 2:
+                alert = ev
+        if not alert or not eid.startswith("I+:LAB3:"):
+            continue
+        periods, header, desc = [], {}, {}
+        for af, aw, av in _fields(feed, *alert):
+            if af == 1 and aw == 2:
+                p = [0, 0]
+                for yf, yw, yv in _fields(feed, *av):
+                    if yf in (1, 2) and yw == 0:
+                        p[yf - 1] = yv
+                periods.append(p)
+            elif af == 10 and aw == 2:
+                header = texts(av)
+            elif af == 11 and aw == 2:
+                desc = texts(av)
+        works.append({"id": eid, "periods": periods, "header": header, "desc": desc})
+    works.sort(key=lambda x: x["id"])
+    return {"at": at, "works": works}
+
+
 def relay_fetch(env, source_id, query=None):
     """The relay's answer: the same bytes as relay/feeds/nl.js."""
-    req = urllib.request.Request(TRAIN_UPDATES, headers={"User-Agent": IDENTIFYING_UA, "Accept-Encoding": "gzip"})
+    works = source_id == "nlworks"
+    req = urllib.request.Request(ALERTS if works else TRAIN_UPDATES, headers={"User-Agent": IDENTIFYING_UA, "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, timeout=30) as r:
         data = r.read()
     data = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+    if works:
+        return json.dumps(compact_works(data), separators=(",", ":"), ensure_ascii=False).encode(), "application/json"
     return json.dumps(compact(data), separators=(",", ":")).encode(), "application/json"
 
 

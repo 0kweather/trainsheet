@@ -106,8 +106,62 @@ export function compact(b) {
   return { at, trips };
 }
 
+// /feed/nlworks: NS's planned engineering works, from OVapi's GTFS-Realtime
+// alerts (the ones InfoPlus numbers "I+:LAB3:..."; the rest are the city
+// transit companies' and NS's other notices), every ten minutes (ttl 600):
+//   { at, works: [{ id, periods: [[start s, end s (0: open)], ...],
+//     header: { nl, en, fr }, desc: { nl, en, fr } }, ...] }
+// sorted by id. The page reads the stretch from the Dutch text (its station
+// names as NS's stations are named) and shows the viewer's language.
+const ALERTS = "https://gtfs.ovapi.nl/nl/alerts.pb";
+const LANGS = ["nl", "en", "fr"];
+export function compactWorks(b) {
+  let at = 0;
+  const works = [];
+  const texts = (x) => {
+    const out = {};
+    for (const t of fieldsOf(b, x.vs, x.ve)) {
+      if (t.f !== 1 || t.w !== 2) continue;
+      let text = "", lang = "";
+      for (const y of fieldsOf(b, t.vs, t.ve)) {
+        if (y.f === 1 && y.w === 2) text = str(b, y);
+        else if (y.f === 2 && y.w === 2) lang = str(b, y);
+      }
+      if (LANGS.includes(lang) && !(lang in out)) out[lang] = text;
+    }
+    return Object.fromEntries(LANGS.filter((l) => l in out).map((l) => [l, out[l]]));
+  };
+  for (const x of fieldsOf(b)) {
+    if (x.f === 1 && x.w === 2) {
+      for (const h of fieldsOf(b, x.vs, x.ve)) if (h.f === 3 && h.w === 0) { at = varint(b, h.vs)[0]; break; }
+    }
+    if (x.f !== 2 || x.w !== 2) continue;
+    let id = "", alert = null;
+    for (const e of fieldsOf(b, x.vs, x.ve)) {
+      if (e.f === 1 && e.w === 2) id = str(b, e);
+      else if (e.f === 5 && e.w === 2) alert = e;
+    }
+    if (!alert || !id.startsWith("I+:LAB3:")) continue;
+    const periods = [];
+    let header = {}, desc = {};
+    for (const a of fieldsOf(b, alert.vs, alert.ve)) {
+      if (a.f === 1 && a.w === 2) {
+        const p = [0, 0];
+        for (const y of fieldsOf(b, a.vs, a.ve)) if ((y.f === 1 || y.f === 2) && y.w === 0) p[y.f - 1] = varint(b, y.vs)[0];
+        periods.push(p);
+      } else if (a.f === 10 && a.w === 2) header = texts(a);
+      else if (a.f === 11 && a.w === 2) desc = texts(a);
+    }
+    works.push({ id, periods, header, desc });
+  }
+  works.sort((p, q) => cmp(p.id, q.id));
+  return { at, works };
+}
+
 export async function fetchFeed(env, name, ctx, query) {
-  const res = await fetch(TRAIN_UPDATES, { headers: { "User-Agent": UA, "Accept-Encoding": "gzip" } });
+  const works = name === "nlworks";
+  const res = await fetch(works ? ALERTS : TRAIN_UPDATES, { headers: { "User-Agent": UA, "Accept-Encoding": "gzip" } });
   if (!res.ok) return res;
-  return new Response(JSON.stringify(compact(new Uint8Array(await res.arrayBuffer()))), { headers: { "Content-Type": "application/json" } });
+  const b = new Uint8Array(await res.arrayBuffer());
+  return new Response(JSON.stringify(works ? compactWorks(b) : compact(b)), { headers: { "Content-Type": "application/json" } });
 }

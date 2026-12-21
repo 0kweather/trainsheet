@@ -11,7 +11,8 @@ track files in data/rail/index.json, when there is one) and DATA_REGIONS
 (the station and timetable files of railroads outside the US and Canada,
 data/regions/<region>/, with their railroads and extent).
 
-relay/feeds/index.js: each plug-in's relay feeds (RELAY), and for the ones
+relay/feeds/index.js: each plug-in's relay feeds (RELAY: one per relay source,
+and any entry no source names, a feed of its own), and for the ones
 with no url, the custom fetchFeed in relay/feeds/<id>.js (whose Python twin
 is the module's relay_fetch, for scripts/dev_relay.py).
 
@@ -180,6 +181,21 @@ def main():
                 imports[mid] = True
             else:
                 fail(mid, f"relay source {sid} has neither a RELAY url nor relay_fetch")
+        # A RELAY entry no source names is a feed of its own (a railroad's
+        # notices, say, that the page reads itself): /feed/<id>, by its url
+        # or the plug-in's relay_fetch.
+        for sid, spec in sorted(relay.items()):
+            if any(x["id"] == sid for x in getattr(mod, "SOURCES", [])):
+                continue
+            if not re.fullmatch(r"[a-z0-9]+", sid) or sid in feeds or sid in details or any(x["id"] == sid for x in sources):
+                fail(mid, f"relay feed {sid}: ids are lowercase letters and digits, unique among sources")
+            if spec.get("url"):
+                feeds[sid] = {"format": "json", **spec}
+            elif custom:
+                feeds[sid] = {"format": "json", **spec, "fetchFeed": mid}
+                imports[mid] = True
+            else:
+                fail(mid, f"relay feed {sid} has neither a url nor relay_fetch")
         if (ROOT / "js" / "railroads" / f"{mid}.js").exists():
             loaders[mid] = True
         elif any(s.get("format") != "timetable" for s in getattr(mod, "SOURCES", [])):

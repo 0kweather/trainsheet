@@ -636,8 +636,8 @@ function addLayers() {
   });
   // Construction that leaves trains running (js/disruptions.js loadWorks):
   // amber stripes along the stretch, under the track's own strands so they
-  // show on both sides of it, and a dashed amber ring around a station
-  // being worked on. From city zoom a label says what it is.
+  // show on both sides of it. From city zoom a label says what it is. (A
+  // station being worked on gets a ring, with the stations below.)
   if (!map.hasImage("work-ring")) map.addImage("work-ring", workRingImage(), { pixelRatio: 2 });
   map.addSource("works", { type: "geojson", data: { type: "FeatureCollection", features: workFeatures() } });
   map.addLayer({
@@ -648,18 +648,6 @@ function addLayers() {
     layout: { "line-join": "round", "line-cap": "butt" },
     paint: { "line-color": WORK_AMBER, "line-width": byZoom((w) => w * 2.6 + 5), "line-dasharray": [0.5, 0.5] },
   }, "tt-rail-casing");
-  map.addLayer({
-    id: "tt-work-rings",
-    type: "symbol",
-    source: "works",
-    filter: ["==", ["geometry-type"], "Point"],
-    layout: {
-      "icon-image": "work-ring",
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 10, 0.75, 14, 1],
-      "icon-allow-overlap": true,
-      "icon-ignore-placement": true,
-    },
-  }, firstSymbol);
   map.addLayer({
     id: "tt-work-label",
     type: "symbol",
@@ -726,6 +714,25 @@ function addLayers() {
   // Each station from the zoom before the one stationCollection() spreads it
   // out to (fading in, see zoomFade), and its name from that zoom.
   const spreadTo = (prop) => (prop === "z" ? SHOWN_FROM_Z : [">=", ["zoom"], ["get", prop]]);
+  // A dashed amber ring round a station being worked on (its "work"), shown
+  // exactly when its dot is: from the same zoom, spread out the same way,
+  // and put away with the stations.
+  map.addLayer({
+    id: "tt-work-rings",
+    layout: {
+      visibility: state.showStations ? "visible" : "none",
+      "icon-image": "work-ring",
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 4.5, 0.4, 8, 0.6, 10, 0.75, 14, 1],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+    type: "symbol",
+    source: "stations",
+    minzoom: DOT_FLOOR.major,
+    filter: ["all", ["!=", ["coalesce", ["get", "work"], ""], ""], spreadTo("z"),
+      ["any", ["get", "major"], [">=", ["zoom"], DOT_FLOOR.minor]]],
+    paint: { "icon-opacity": zoomFade(DOT_FLOOR.major) },
+  });
   map.addLayer({
     id: "tt-stations-minor",
     layout: { visibility: state.showStations ? "visible" : "none" },
@@ -1156,7 +1163,7 @@ function spreadOut(items, gap, key, floorOf, { cap = ALL_SHOWN, keep = () => fal
 }
 
 function stationCollection() {
-  const items = [];
+  const items = [], atWork = stationWorks();
   for (const st of state.stations.values()) {
     const shown = stationAgencies(st);
     if (!shown.length) continue;
@@ -1185,6 +1192,7 @@ function stationCollection() {
       lz: label > LABEL_FLOOR.top ? label : 0,
       g: shown[0], // fades in with its railroad (see setFaded)
       cs: countriesOf(shown), // its railroads' countries (applyOverview)
+      work: atWork.get(st.id) || "", // construction here (tt-work-rings)
     },
   }));
   return { type: "FeatureCollection", features };
@@ -1254,7 +1262,7 @@ function redrawDisruptions() {
 let disruptions = [];      // from loadDisruptions()
 let disruptionGeo = null;  // their features, traced once the track and stations are in
 async function refreshDisruptions() {
-  disruptions = await loadDisruptions().catch(() => disruptions);
+  disruptions = await loadDisruptions(RELAY).catch(() => disruptions);
   disruptionGeo = null;
   redrawDisruptions();
   if (state.station) renderDetail(); // its "No trains here" note
@@ -1377,7 +1385,7 @@ let workGeo = null;      // their features, traced once the track and stations a
 const workPlaces = new Map(); // work id -> { kind: "line", coords, stations } | { kind: "station", st, stations }
 let wantedWork = new URL(location.href).searchParams.get("work"); // a shared link's, opened once they're in
 async function refreshWorks() {
-  works = await loadWorks().catch(() => works);
+  works = await loadWorks(RELAY).catch(() => works);
   workGeo = null;
   redrawWorks();
   if (wantedWork && works.some((w) => w.id === wantedWork)) openWork(wantedWork);
@@ -1385,8 +1393,11 @@ async function refreshWorks() {
   if (state.work || state.station) renderDetail();
 }
 let workToFrame = null; // a work opened before the track was in: framed once it's traced
+let ringsDrawn = ""; // the stations ringed when the stations were last drawn
 function redrawWorks() {
   map.getSource("works")?.setData({ type: "FeatureCollection", features: workFeatures() });
+  const rings = [...stationWorks()].join();
+  if (rings !== ringsDrawn && map.getSource("stations")) redrawStations();
   if (state.work && workPlaces.has(state.work) && workToFrame === state.work) {
     workToFrame = null;
     frameWork(works.find((w) => w.id === state.work));
@@ -1423,7 +1434,9 @@ function workPlace(w) {
     }
   }
   const ids = [...new Set(w.stops.map((id) => state.stationOfKey?.get(stopKey(w.agency, id))).filter(Boolean))];
-  const st = ids.map((id) => state.stations.get(id)).find(Boolean);
+  const named = w.at && norm(w.at); // NS's and Norway's name their station
+  const st = ids.map((id) => state.stations.get(id)).find(Boolean)
+    || (named ? [...state.stations.values()].find((x) => x.members.some((m) => m.agency === w.agency && m.norm === named)) : null);
   return st ? { kind: "station", st, stations: [st] } : null;
 }
 function stationsAlong(agency, coords) {
@@ -1453,16 +1466,26 @@ function workFeatures() {
       workPlaces.set(w.id, place);
       const properties = { id: w.id, agency: w.agency, label: T("Construction · trains running") };
       if (place.kind === "line") return [{ type: "Feature", geometry: { type: "LineString", coordinates: place.coords }, properties }];
-      const at = stationPos(place.st);
-      return [{ type: "Feature", geometry: { type: "Point", coordinates: [at.lon, at.lat] }, properties }];
+      return []; // a station's: its ring is drawn with the stations (stationWorks)
     });
   }
   return workGeo.filter((f) => agencyShown(f.properties.agency));
 }
+// Each station being worked on, by its id: the first of its works shown.
+function stationWorks() {
+  workFeatures();
+  const out = new Map();
+  for (const w of works) {
+    const place = workPlaces.get(w.id);
+    if (place?.kind === "station" && agencyShown(w.agency) && !out.has(place.st.id)) out.set(place.st.id, w.id);
+  }
+  return out;
+}
 // The work drawn under a box on the map, if any.
 function workAt(box) {
   const layers = ["tt-work-stripes", "tt-work-rings"].filter((l) => map.getLayer(l));
-  return layers.length ? map.queryRenderedFeatures(box, { layers })[0]?.properties.id || null : null;
+  const f = layers.length ? map.queryRenderedFeatures(box, { layers }).find(shownAt) : null;
+  return f ? (f.layer.id === "tt-work-rings" ? f.properties.work : f.properties.id) || null : null;
 }
 // The works at a station, or along a stretch it's on.
 function worksAt(st) {
@@ -1593,8 +1616,11 @@ function renderWork() {
   const when = `<section class="rr-sec"><h3 class="section-title">${esc(T("When"))}</h3><div class="work-when">${workWhen(w)}</div></section>`;
   // Due through it: its railroad's trains with a stop on it still ahead.
   const keys = new Set(sts.flatMap((st) => [...st.keys]));
-  const through = [...state.trains.values()].filter((t) => t.agency === w.agency && t.stops?.some((s) => s.status !== "past" && keys.has(s.key)));
-  const trains = `<section class="rr-sec"><h3 class="section-title">${esc(T("Trains through it now"))} <span class="rr-count">${through.length}</span></h3>
+  const theirs = [...state.trains.values()].filter((t) => t.agency === w.agency);
+  const through = theirs.filter((t) => t.stops?.some((s) => s.status !== "past" && keys.has(s.key)));
+  // Left out for a railroad whose trains on the map don't list their stops
+  // (NS's, Norway's): none would ever be due through it.
+  const trains = !theirs.some((t) => t.stops?.length) ? "" : `<section class="rr-sec"><h3 class="section-title">${esc(T("Trains through it now"))} <span class="rr-count">${through.length}</span></h3>
     ${through.length ? runningList(a, through) : `<p class="empty">${esc(T("None of its trains are due through it right now."))}</p>`}</section>`;
   const body = String(w.description || "").trim().replace(/\r/g, "");
   const notice = `<section class="rr-sec"><h3 class="section-title">${esc(T("From {railroad}", { railroad: a.short || a.name }))}</h3>
@@ -1617,7 +1643,9 @@ function disruptionCard(id) {
 }
 
 function redrawStations() {
-  setFaded("stations", stationCollection());
+  const stations = stationCollection();
+  ringsDrawn = [...stationWorks()].join();
+  setFaded("stations", stations);
   map.getSource("footprints")?.setData(footprintCollection());
 }
 
@@ -1776,11 +1804,11 @@ function overviewPanelChanged() {
 // and stations narrowed to its railroads ("a" on the track, "g" on the
 // stations, their first railroad), the rest put away.
 const OV_RAIL = ["tt-rail-casing", "tt-rail-0", "tt-rail-1", "tt-rail-2", "tt-rail-abroad"];
-const OV_STATIONS = ["tt-stations-minor", "tt-stations-major", "tt-station-labels"];
+const OV_STATIONS = ["tt-stations-minor", "tt-stations-major", "tt-station-labels", "tt-work-rings"];
 // Where a railroad says no trains are running (the broken line, its gap and
 // its label): put away with the track they stand in for. They stayed on the
 // map over the pins and beside another country's, dashes with no line.
-const OV_DISRUPTIONS = ["tt-disruption-gap", "tt-disruption-line", "tt-disruption-label", "tt-work-stripes", "tt-work-rings", "tt-work-label"];
+const OV_DISRUPTIONS = ["tt-disruption-gap", "tt-disruption-line", "tt-disruption-label", "tt-work-stripes", "tt-work-label"];
 let ovBase = {}; // layer -> its own filter, before the overview narrows it (reset when the style is)
 // While a country is picked and the map is still out at its scale (short of
 // OV_VIEW_ZOOM), the map shows that country's alone: its track, its
@@ -2001,6 +2029,11 @@ function addRegion({ region, stations, departures: runs, firsts: first, linecolo
     snapStations();
     applyInference();
     computePositions();
+    // Closures and works named by these stations (NS's, Norway's) go on now.
+    disruptionGeo = null;
+    workGeo = null;
+    redrawDisruptions();
+    redrawWorks();
     renderAll();
   });
 }
@@ -7119,7 +7152,7 @@ function setShowStations(on) {
   state.showStations = on;
   store.set("tt-stations", on);
   setChecked("stations-toggle", on);
-  for (const id of ["tt-stations-minor", "tt-stations-major", "tt-station-labels", "tt-footprint-fill", "tt-footprint-line"]) {
+  for (const id of ["tt-stations-minor", "tt-stations-major", "tt-station-labels", "tt-footprint-fill", "tt-footprint-line", "tt-work-rings"]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   }
 }

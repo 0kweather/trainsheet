@@ -102,6 +102,9 @@ for mod in load():
     for s in getattr(mod, "SOURCES", []):
         if s.get("relay"):
             FEEDS[s["id"]] = plugin_feed(mod, s["id"], relay.get(s["id"], {}))
+    for sid, p in relay.items():  # a feed of its own, no source's
+        if not any(s["id"] == sid for s in getattr(mod, "SOURCES", [])):
+            FEEDS[sid] = plugin_feed(mod, sid, p)
 
 
 # GTFS-realtime filtering, as relay/worker.js's keepRoutes and keepVehicles:
