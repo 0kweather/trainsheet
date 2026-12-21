@@ -1303,7 +1303,7 @@ function disruptionFeatures() {
     const ends = disruptionEnds(d);
     if (!ends) return [];
     const [p, q] = ends;
-    const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, d.agency), state.rail.snap([q.lon, q.lat], 1500, d.agency), d.agency);
+    const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, d.agency), state.rail.snap([q.lon, q.lat], 1500, d.agency), d.agency, stopLines(d));
     // A route far longer than the gap went some other way: better not drawn.
     if (!path || path.coords.length < 2 || path.length > meters(p, q) * 2.5 + 5000) return [];
     const coords = d.routes.length ? ownStretch(d, path) : path.coords;
@@ -1428,7 +1428,7 @@ function workPlace(w) {
   if (ends && !state.rail) return null; // a stretch: traced once the track is in
   if (ends) {
     const [p, q] = ends;
-    const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, w.agency), state.rail.snap([q.lon, q.lat], 1500, w.agency), w.agency);
+    const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, w.agency), state.rail.snap([q.lon, q.lat], 1500, w.agency), w.agency, stopLines(w));
     if (path && path.coords.length >= 2 && path.length <= meters(p, q) * 2.5 + 5000) {
       return { kind: "line", coords: path.coords, stations: stationsAlong(w.agency, path.coords) };
     }
@@ -1971,10 +1971,26 @@ function needTrack(agency) {
   return false;
 }
 
+// The track a railroad's stations are on (RailIndex.route's stops), so a
+// closure or a work between two stations is traced along the line its
+// trains call along, not a faster line with no stations (Leiden to
+// Rotterdam via The Hague, not the HSL). None for one about the fast trains
+// themselves ("Intercity direct", the high-speed line: its "fast").
+const stopLinesOf = new Map(); // agency -> Set of track lines (cleared when the track or stations change)
+function stopLines(d) {
+  if (d.fast || !state.rail) return null;
+  if (!stopLinesOf.has(d.agency)) {
+    const pts = [...state.stations.values()].flatMap((st) => st.members.filter((m) => m.agency === d.agency).map((m) => [m.lon, m.lat]));
+    stopLinesOf.set(d.agency, state.rail.stopLines(pts, d.agency));
+  }
+  return stopLinesOf.get(d.agency);
+}
+
 // The track just indexed (or grown): everything placed on it goes back on.
 function resnap() {
   disruptionGeo = null;
   workGeo = null;
+  stopLinesOf.clear();
   redrawDisruptions(); // traced along the track, now it's indexed
   redrawWorks();
   snapCache.clear();
@@ -2032,6 +2048,7 @@ function addRegion({ region, stations, departures: runs, firsts: first, linecolo
     // Closures and works named by these stations (NS's, Norway's) go on now.
     disruptionGeo = null;
     workGeo = null;
+    stopLinesOf.clear();
     redrawDisruptions();
     redrawWorks();
     renderAll();

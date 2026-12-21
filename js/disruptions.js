@@ -225,12 +225,13 @@ export async function loadWorks(relay) {
 // these read them into the same shape, with closed (no trains, or buses)
 // and buses, for loadDisruptions (closed, on now) and loadWorks (not
 // closed, on now or soon). A work at one station names it in at (its name,
-// as the railroad's stations are named), not stops.
+// as the railroad's stations are named), not stops; fast, one about the
+// fast trains, is traced along the fastest track (app.js stopLines).
 const activeMs = (periods, now = Date.now()) => !periods.length || periods.some((p) => (p.start == null || p.start <= now) && (p.end == null || p.end >= now));
 const planned = (agency, id, header, description, url, periods, place) => ({
   id, agency, header, description, url, stops: [], between: place.between || null, at: place.at || "",
   line: null, routes: [], periods, until: "", cause: "", delay: null, oneTrack: false, skips: false,
-  closed: !!place.closed, buses: !!place.buses,
+  closed: !!place.closed, buses: !!place.buses, fast: !!place.fast,
 });
 
 // NS's, from OVapi's alerts through the relay (/feed/nlworks, relay/feeds/
@@ -250,7 +251,10 @@ function nsClauses(text) {
     if (m[5]) { // at a station: only where some trains still run
       return closed && !/aangepast|minder/.test(rest) ? [] : [{ at: m[5] }];
     }
-    return [{ between: [m[1] || m[3], m[2] || m[4]], closed, buses }];
+    // About the fast trains (Intercity direct, on the high-speed line): traced
+    // along the fastest track, not the line the other trains call along.
+    const fast = /intercity direct|ic direct|hogesnelheidslijn/i.test(rest);
+    return [{ between: [m[1] || m[3], m[2] || m[4]], closed, buses, fast }];
   });
 }
 async function nsPlanned(relay) {

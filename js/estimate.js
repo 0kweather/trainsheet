@@ -5,6 +5,10 @@
 
 const DEG = Math.PI / 180;
 export const SNAP_M = 1500;        // how far a train may be from track and still snap to it
+const STOPLESS_M = 3000; // track this long with none of a railroad's stations costs more (route's stops)
+const stopsIds = new WeakMap(); // a stops Set -> its number, for route()'s cache
+let stopsCount = 0;
+const stopsId = (set) => stopsIds.get(set) ?? (stopsIds.set(set, ++stopsCount), stopsCount);
 const OWN_TRACK_SLACK_M = 150;     // prefer the train's own railroad's track if about as close
 const CELL = 0.02;                 // spatial index cell, degrees
 // A cell's key as one number (its column and row are at most a few thousand
@@ -167,19 +171,33 @@ export class RailIndex {
 
   // Shortest path along the track between two snapped points ({ line, along }).
   // Track used by the given network is preferred; other track costs 4x, so a
-  // route only borrows it to bridge a gap. Returns a Path, or null if the two
-  // points aren't connected within a sensible detour.
-  route(a, b, net = null) {
+  // route only borrows it to bridge a gap. With `stops` (a Set of lines the
+  // railroad's stations are on, see stopLines), a long stretch of track with
+  // none of them (a high-speed line, a freight bypass) costs 2x, so a route
+  // between two stations keeps to the line its trains call along: Leiden to
+  // Rotterdam via The Hague, not along the HSL. Returns a Path, or null if
+  // the two points aren't connected within a sensible detour.
+  route(a, b, net = null, stops = null) {
     if (!a || !b) return null;
-    const ck = `${a.line}:${Math.round(a.along / 20)}|${b.line}:${Math.round(b.along / 20)}|${net}`;
+    const ck = `${a.line}:${Math.round(a.along / 20)}|${b.line}:${Math.round(b.along / 20)}|${net}|${stops ? stopsId(stops) : ""}`;
     if (this.routeCache.has(ck)) return this.routeCache.get(ck);
-    const path = this.#route(a, b, net);
+    const path = this.#route(a, b, net, stops);
     if (this.routeCache.size > 2000) this.routeCache.clear();
     this.routeCache.set(ck, path);
     return path;
   }
 
-  #route(a, b, net) {
+  // The lines a railroad's stations are on ([lon, lat] each), for route().
+  stopLines(points, net) {
+    const out = new Set();
+    for (const p of points) {
+      const s = this.snap(p, 500, net);
+      if (s) out.add(s.line);
+    }
+    return out;
+  }
+
+  #route(a, b, net, stops) {
     if (a.line === b.line) return new Path(this.slice(a.line, a.along, b.along));
     const La = this.length(a.line), Lb = this.length(b.line);
     const lineB = this.lines[b.line];
@@ -212,7 +230,8 @@ export class RailIndex {
         if (li === a.line || li === b.line) continue;
         const l = this.lines[li];
         const len = this.length(li);
-        push(l.n0 === n ? l.n1 : l.n0, c + len * (!net || l.nets.includes(net) ? 1 : 4), length.get(n) + len, n, li);
+        const passed = stops && len > STOPLESS_M && !stops.has(li) ? 2 : 1;
+        push(l.n0 === n ? l.n1 : l.n0, c + len * (!net || l.nets.includes(net) ? 1 : 4) * passed, length.get(n) + len, n, li);
       }
     }
     if (bestEnd == null) return null;
