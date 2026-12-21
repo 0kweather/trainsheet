@@ -809,6 +809,37 @@ kbd {
 .oos-note strong { color: var(--text); font-size: var(--fs-base); font-weight: 600; }
 .sb-out { color: var(--warn); font-weight: 600; }
 
+/* Construction that leaves trains running (js/app.js renderWork): a note on
+ * a station it's at, and a page of its own. Amber, as it's drawn on the map. */
+.work-note { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; align-items: center; background: color-mix(in srgb, #f5a524 12%, var(--group)); }
+.work-note svg { color: #f5a524; align-self: flex-start; margin-top: 2px; }
+.work-note > span:not(.sb-go) { flex: 1; }
+.work-note > span > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.work-note:hover { background: color-mix(in srgb, #f5a524 18%, var(--group)); }
+.work-card-sub { margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); }
+.work-kind { display: flex; align-items: center; gap: 6px; margin-top: var(--s3); font-size: var(--fs-xs); font-weight: 600; color: #f5a524; }
+:root:not([data-theme="dark"]) .work-kind { color: #a86a00; }
+.work-hero h2 { margin-top: 4px; }
+.work-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: var(--s2); }
+.work-line { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 500; }
+.work-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s3); }
+.work-chip { padding: 3px 10px; border-radius: var(--r-pill); background: var(--hover); font-size: var(--fs-xs); font-weight: 600; }
+.work-chip.good { color: var(--good); }
+.work-chip.warn { color: var(--warn); }
+.work-when { margin-top: var(--s2); font-size: var(--fs-sm); }
+.work-when p { margin: 0 0 4px; }
+.work-when .sub { color: var(--muted); }
+.work-windows { list-style: none; margin: 0 0 6px; padding: 0; }
+.work-windows li { display: flex; gap: var(--s3); padding: 6px 8px; border-radius: var(--r-sm); }
+.work-windows li > span:first-child { min-width: 92px; }
+.work-windows li.on { background: color-mix(in srgb, #f5a524 14%, transparent); }
+.work-now { margin-left: auto; color: #f5a524; font-weight: 600; }
+:root:not([data-theme="dark"]) .work-now { color: #a86a00; }
+.work-notice { margin-top: var(--s2); font-size: var(--fs-sm); color: var(--muted); }
+.work-notice p { margin: 0 0 var(--s2); overflow-wrap: anywhere; }
+.work-notice strong { color: var(--text); font-weight: 600; }
+.work-notice a { color: var(--accent); text-decoration: none; font-weight: 500; }
+
 /* ---------- Account: signing in and a rider's trips (js/account.js) ---------- */
 
 .menu .account-link { margin-bottom: 4px; border-radius: var(--r-card); font-weight: 600; }

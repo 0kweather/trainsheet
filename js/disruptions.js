@@ -102,3 +102,100 @@ export async function loadDisruptions() {
   const seen = new Set();
   return lists.flat().filter((d) => d.header && !seen.has(`${d.agency}|${d.header}`) && seen.add(`${d.agency}|${d.header}`));
 }
+
+// ---------- Construction ----------
+// Work along a line or at a station that leaves trains running: track work
+// with one track open, a platform rebuilt, a station renovated. From the
+// same two railroads' alerts: the MBTA's (any effect but a suspension or
+// shuttle, its cause construction or maintenance or its words saying so)
+// and the MTA's (a planned alert that isn't a suspension or buses, or any
+// alert whose words say so). Kept when on now or within the next three
+// days, so nightly work shows through the day before it.
+//
+// Returns [{ id, agency, header, description, url, stops, between, line,
+//            routes, periods: [{ start, end }] (ms, end null if open), until,
+//            cause, delay: [min, max] | null, oneTrack, skips }].
+
+const WORK_WORDS = /construction|track ?work|maintenance|renovat|reconstruct|rehabilitat|upgrad|improvement|repair|replac(?:e|ing) (?:the )?(?:rail|tie|track|bridge|switch|platform)|platform project|bridge work|signal work|catenary|resurfac/i;
+const SOON_MS = 3 * 24 * 3600 * 1000;
+const onOrSoon = (periods, now = Date.now()) => !periods.length || periods.some((p) => (p.end == null || p.end >= now) && (p.start == null || p.start <= now + SOON_MS));
+
+// "operating 5-15 minutes behind", "up to 10 minutes", "delays of 10-20 min".
+function delayOf(text) {
+  const s = String(text || "");
+  const range = /(\d{1,2})\s*(?:-|–|to)\s*(\d{1,2})\s*min/i.exec(s);
+  if (range) return [+range[1], +range[2]];
+  const upTo = /up to (\d{1,2})\s*min/i.exec(s) || /(\d{1,2})\s*min(?:ute)?s? (?:of )?(?:additional|extra|longer|delay)/i.exec(s);
+  return upTo ? [0, +upTo[1]] : null;
+}
+// The MTA's "What's happening?" heading, the cause on the line under it.
+const causeOf = (text) => /what[’']s happening\?\s*\n+\s*([^\n]+)/i.exec(String(text || ""))?.[1].trim().replace(/\.$/, "") || "";
+
+function workFields(text) {
+  return {
+    delay: delayOf(text),
+    oneTrack: /single[- ]track|one track|single track/i.test(text),
+    skips: /\bskip/i.test(text),
+  };
+}
+
+async function mtaWorks(agency) {
+  const data = await getJson(`https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2F${agency}-alerts.json`);
+  const out = [];
+  for (const e of data.entity || []) {
+    const a = e.alert;
+    const extra = a?.["transit_realtime.mercury_alert"] || {};
+    const type = extra.alert_type || "";
+    if (!a || MTA_TYPES.test(type)) continue;
+    const header = english(a.header_text), description = english(a.description_text);
+    const text = `${header}\n${description}`;
+    if (!/^planned/i.test(type) && !WORK_WORDS.test(text)) continue;
+    if (/^planned/i.test(type) && !causeOf(description) && !WORK_WORDS.test(text)) continue;
+    const periods = (a.active_period || []).map((p) => ({ start: p.start ? p.start * 1000 : null, end: p.end ? p.end * 1000 : null }));
+    if (!onOrSoon(periods)) continue;
+    const routeIds = [...new Set((a.informed_entity || []).map((x) => x.route_id).filter(Boolean))];
+    const routes = (await Promise.all(routeIds.map((r) => mtaRouteName(agency, r)))).filter(Boolean);
+    out.push({
+      id: `work:${agency}:${e.id}`, agency, header, description, url: null,
+      stops: [...new Set((a.informed_entity || []).map((x) => x.stop_id).filter(Boolean))],
+      between: betweenNames(header) || betweenNames(description),
+      line: null, routes, periods,
+      until: english(extra.human_readable_active_period),
+      cause: causeOf(description),
+      ...workFields(`${type}\n${text}`),
+    });
+  }
+  return out;
+}
+
+async function mbtaWorks() {
+  const data = await getJson("https://api-v3.mbta.com/alerts?filter%5Broute_type%5D=2");
+  const out = [];
+  for (const { id, attributes: a } of data.data || []) {
+    if (a.effect === "SUSPENSION" || a.effect === "SHUTTLE") continue;
+    const text = `${a.header}\n${a.description || ""}`;
+    if (!/^(CONSTRUCTION|MAINTENANCE)$/.test(a.cause) && !WORK_WORDS.test(text)) continue;
+    const periods = (a.active_period || []).map((p) => ({ start: p.start ? Date.parse(p.start) : null, end: p.end ? Date.parse(p.end) : null }));
+    if (!onOrSoon(periods)) continue;
+    const ents = a.informed_entity || [];
+    const stops = [...new Set(ents.map((x) => x.stop).filter((s) => s?.startsWith("place-")))];
+    const routes = [...new Set(ents.map((x) => x.route).filter((r) => r?.startsWith("CR-")))];
+    out.push({
+      id: `work:mbta:${id}`, agency: "mbta", header: a.header, description: a.description || "", url: a.url || null,
+      stops, between: betweenNames(a.header), line: null,
+      routes: routes.map((r) => r.slice(3)), periods, until: "",
+      cause: a.cause === "CONSTRUCTION" ? "Construction" : a.cause === "MAINTENANCE" ? "Maintenance" : "",
+      ...workFields(text),
+    });
+  }
+  return out;
+}
+
+export async function loadWorks() {
+  const lists = await Promise.all([mtaWorks("lirr"), mtaWorks("mnr"), mbtaWorks()].map((p) => p.catch((err) => {
+    console.warn("construction", err);
+    return [];
+  })));
+  const seen = new Set();
+  return lists.flat().filter((w) => w.header && !seen.has(`${w.agency}|${w.header}`) && seen.add(`${w.agency}|${w.header}`));
+}

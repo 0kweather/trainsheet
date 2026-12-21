@@ -1,6 +1,31 @@
 // French for the interface (js/i18n.js), as written in Quebec. Keys are the
 // English in the code; {placeholders} stay as they are.
 export default {
+  // ----- Construction -----
+  "Construction": "Travaux",
+  "Construction · trains running": "Travaux · trains en circulation",
+  "Station work": "Travaux en gare",
+  "Trains running": "Trains en circulation",
+  "One track": "Voie unique",
+  "Some stops skipped": "Certains arrêts non desservis",
+  "{a}–{b} min late": "{a} à {b} min de retard",
+  "Up to {n} min late": "Jusqu’à {n} min de retard",
+  "When": "Quand",
+  "On now": "En cours",
+  "From {date}": "À partir du {date}",
+  "Since {date}": "Depuis le {date}",
+  "until {date}": "jusqu’au {date}",
+  "and {n} more window, until {date}": "et {n} autre période, jusqu’au {date}",
+  "and {n} more windows, until {date}": "et {n} autres périodes, jusqu’au {date}",
+  "Trains through it now": "Trains qui y passent",
+  "None of its trains are due through it right now.": "Aucun de ses trains n’y passe en ce moment.",
+  "From {railroad}": "Selon {railroad}",
+  "The railroad’s notice": "L’avis du réseau",
+  "The railroad no longer lists this work.": "Le réseau ne signale plus ces travaux.",
+  "Click for details": "Cliquez pour les détails",
+  "Tap for details": "Touchez pour les détails",
+  "Construction here, trains running": "Travaux ici, trains en circulation",
+  "Construction on this stretch, trains running": "Travaux sur ce tronçon, trains en circulation",
   // ----- Page and settings -----
   "Loading Trainsheet": "Chargement de Trainsheet",
   "Map of live train positions": "Carte des trains en temps réel",

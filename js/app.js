@@ -5,7 +5,7 @@ import { RAIL_REGIONS, DATA_REGIONS } from "./railroads/index.js?v=dev";
 import { watchRegions } from "./railregions.js?v=dev";
 import { NETWORKS, networkColor } from "./networks.js?v=dev";
 import { trainNotices, stationNotices } from "./notices.js?v=dev";
-import { loadDisruptions, aboutLine } from "./disruptions.js?v=dev";
+import { loadDisruptions, aboutLine, loadWorks } from "./disruptions.js?v=dev";
 import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
@@ -57,6 +57,7 @@ const state = {
   stations: new Map(),   // merged station id -> station
   station: null,         // selected station id
   railroad: null,        // railroad whose page is open
+  work: null,            // construction whose page is open (its id from loadWorks)
   trackSheet: null,      // { id, step, key, from, riding, confirmed }: the track sheet, open for a train: the step showing ("board": where the rider got on, then "off": where they get off), the stop to get off (or track to), where the rider got on, whether they're riding it, and whether their location already said so
   rideAsks: store.get("tt-ride-asks", []), // rides that ended without the rider's location matching the train: "Were you on it?"
   line: null,            // ...and the line, on a line's page
@@ -633,6 +634,49 @@ function addLayers() {
     },
     paint: { "text-color": colors.stationText, "text-halo-color": colors.halo, "text-halo-width": 1.5 },
   });
+  // Construction that leaves trains running (js/disruptions.js loadWorks):
+  // amber stripes along the stretch, under the track's own strands so they
+  // show on both sides of it, and a dashed amber ring around a station
+  // being worked on. From city zoom a label says what it is.
+  if (!map.hasImage("work-ring")) map.addImage("work-ring", workRingImage(), { pixelRatio: 2 });
+  map.addSource("works", { type: "geojson", data: { type: "FeatureCollection", features: workFeatures() } });
+  map.addLayer({
+    id: "tt-work-stripes",
+    type: "line",
+    source: "works",
+    filter: ["==", ["geometry-type"], "LineString"],
+    layout: { "line-join": "round", "line-cap": "butt" },
+    paint: { "line-color": WORK_AMBER, "line-width": byZoom((w) => w * 2.6 + 5), "line-dasharray": [0.5, 0.5] },
+  }, "tt-rail-casing");
+  map.addLayer({
+    id: "tt-work-rings",
+    type: "symbol",
+    source: "works",
+    filter: ["==", ["geometry-type"], "Point"],
+    layout: {
+      "icon-image": "work-ring",
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 10, 0.75, 14, 1],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+  }, firstSymbol);
+  map.addLayer({
+    id: "tt-work-label",
+    type: "symbol",
+    source: "works",
+    minzoom: 10,
+    filter: ["==", ["geometry-type"], "LineString"],
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 320,
+      "text-field": ["get", "label"],
+      "text-font": ["Noto Sans Regular"],
+      "text-size": 11,
+      "text-offset": [0, -1.4],
+      "text-max-angle": 30,
+    },
+    paint: { "text-color": colors.stationText, "text-halo-color": colors.halo, "text-halo-width": 1.5 },
+  });
   // Other main-line track (freight) from the basemap, faintly, when zoomed in.
   // Yards, sidings and spurs are left out; they turn terminals into a tangle.
   map.addLayer({
@@ -1190,6 +1234,7 @@ function railCollection() {
 function redrawRail() {
   setFaded("rail", railCollection());
   redrawDisruptions();
+  redrawWorks();
   applyFocus();
 }
 // Only the disruptions' own small source: redrawing the rail source would
@@ -1215,6 +1260,7 @@ async function refreshDisruptions() {
   if (state.station) renderDetail(); // its "No trains here" note
 }
 setInterval(() => !document.hidden && refreshDisruptions(), 5 * 60 * 1000);
+setInterval(() => !document.hidden && refreshWorks(), 10 * 60 * 1000);
 
 function disruptionEnds(d) {
   const named = (name) => {
@@ -1319,6 +1365,236 @@ function ownStretch(d, path) {
   path.coords.forEach((c, i) => { if (path.cum[i] > from && path.cum[i] < to) out.push(c); });
   out.push(path.at(to).point);
   return out;
+}
+
+// ---------- Construction ----------
+// Work that leaves trains running (js/disruptions.js loadWorks), drawn as
+// amber stripes along its stretch or a dashed amber ring round its station,
+// each opening a page of its own (renderWork). Refreshed every ten minutes.
+const WORK_AMBER = "#f5a524";
+let works = [];          // from loadWorks()
+let workGeo = null;      // their features, traced once the track and stations are in
+const workPlaces = new Map(); // work id -> { kind: "line", coords, stations } | { kind: "station", st, stations }
+let wantedWork = new URL(location.href).searchParams.get("work"); // a shared link's, opened once they're in
+async function refreshWorks() {
+  works = await loadWorks().catch(() => works);
+  workGeo = null;
+  redrawWorks();
+  if (wantedWork && works.some((w) => w.id === wantedWork)) openWork(wantedWork);
+  wantedWork = null;
+  if (state.work || state.station) renderDetail();
+}
+let workToFrame = null; // a work opened before the track was in: framed once it's traced
+function redrawWorks() {
+  map.getSource("works")?.setData({ type: "FeatureCollection", features: workFeatures() });
+  if (state.work && workPlaces.has(state.work) && workToFrame === state.work) {
+    workToFrame = null;
+    frameWork(works.find((w) => w.id === state.work));
+    renderDetail(); // its lines, and the trains due through it
+  }
+}
+
+// A dashed amber ring, for a station being worked on (drawn at twice size).
+function workRingImage() {
+  const size = 64, c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  g.strokeStyle = WORK_AMBER;
+  g.lineWidth = 5;
+  g.setLineDash([9, 6]);
+  g.beginPath();
+  g.arc(size / 2, size / 2, size / 2 - 5, 0, Math.PI * 2);
+  g.stroke();
+  return g.getImageData(0, 0, size, size);
+}
+
+// Where a piece of work is: the stretch between the two stations its notice
+// names (or the two furthest apart of those it lists), traced along the
+// railroad's track, with the stations along it in order; else the station
+// it lists.
+function workPlace(w) {
+  const ends = disruptionEnds(w);
+  if (ends) {
+    const [p, q] = ends;
+    const path = state.rail.route(state.rail.snap([p.lon, p.lat], 1500, w.agency), state.rail.snap([q.lon, q.lat], 1500, w.agency), w.agency);
+    if (path && path.coords.length >= 2 && path.length <= meters(p, q) * 2.5 + 5000) {
+      return { kind: "line", coords: path.coords, stations: stationsAlong(w.agency, path.coords) };
+    }
+  }
+  const ids = [...new Set(w.stops.map((id) => state.stationOfKey?.get(stopKey(w.agency, id))).filter(Boolean))];
+  const st = ids.map((id) => state.stations.get(id)).find(Boolean);
+  return st ? { kind: "station", st, stations: [st] } : null;
+}
+function stationsAlong(agency, coords) {
+  const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
+  const box = { w: Math.min(...lons) - 0.02, e: Math.max(...lons) + 0.02, s: Math.min(...lats) - 0.02, n: Math.max(...lats) + 0.02 };
+  const kx = Math.cos((lats[0] * Math.PI) / 180);
+  const out = [];
+  for (const st of state.stations.values()) {
+    const m = st.members.find((x) => x.agency === agency);
+    if (!m || m.lon < box.w || m.lon > box.e || m.lat < box.s || m.lat > box.n) continue;
+    let best = Infinity, at = 0;
+    coords.forEach((c, i) => {
+      const d = Math.hypot((c[0] - m.lon) * kx, c[1] - m.lat) * 111320;
+      if (d < best) { best = d; at = i; }
+    });
+    if (best < 400) out.push({ st, at });
+  }
+  return out.sort((x, y) => x.at - y.at).map((x) => x.st);
+}
+function workFeatures() {
+  if (!state.rail || !state.stations.size) return [];
+  if (!workGeo) {
+    workPlaces.clear();
+    workGeo = works.flatMap((w) => {
+      const place = workPlace(w);
+      if (!place) return [];
+      workPlaces.set(w.id, place);
+      const properties = { id: w.id, agency: w.agency, label: T("Construction · trains running") };
+      if (place.kind === "line") return [{ type: "Feature", geometry: { type: "LineString", coordinates: place.coords }, properties }];
+      const at = stationPos(place.st);
+      return [{ type: "Feature", geometry: { type: "Point", coordinates: [at.lon, at.lat] }, properties }];
+    });
+  }
+  return workGeo.filter((f) => agencyShown(f.properties.agency));
+}
+// The work drawn under a box on the map, if any.
+function workAt(box) {
+  const layers = ["tt-work-stripes", "tt-work-rings"].filter((l) => map.getLayer(l));
+  return layers.length ? map.queryRenderedFeatures(box, { layers })[0]?.properties.id || null : null;
+}
+// The works at a station, or along a stretch it's on.
+function worksAt(st) {
+  workFeatures();
+  return works.filter((w) => agencyShown(w.agency) && workPlaces.get(w.id)?.stations.includes(st));
+}
+
+// What a piece of work is called: the stretch's two ends, or its station.
+function workTitle(w) {
+  const place = workPlaces.get(w.id);
+  if (place?.kind === "station") return place.st.name;
+  const sts = place?.stations || [];
+  if (sts.length >= 2) return `${sts[0].name} → ${sts[sts.length - 1].name}`;
+  if (w.between) return `${w.between[0]} → ${w.between[1]}`;
+  return w.header;
+}
+const CONE_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M10.3 3.5h3.4l4.9 15H5.4zM8.4 9.5h7.2l.8 2.5H7.6zm-1.6 5h10.4l.8 2.5H6z" fill-rule="evenodd"/><rect x="3" y="18.5" width="18" height="2.5" rx="1" fill="currentColor"/></svg>';
+
+// Its card on hover: the railroad, what it is, where.
+function workCard(id) {
+  const w = works.find((x) => x.id === id);
+  if (!w) return "";
+  const a = AGENCIES[w.agency];
+  return `<div class="rail-net"><span class="dot" style="background:${WORK_AMBER}"></span>${esc(a.name)} · ${esc(T("Construction"))}</div>
+    <div class="disruption-note">${esc(workTitle(w))}</div><div class="work-card-sub">${esc(T("Trains running"))} · ${esc(T(canHover ? "Click for details" : "Tap for details"))}</div>`;
+}
+
+function openWork(id, { fly = true } = {}) {
+  const w = works.find((x) => x.id === id);
+  if (!w) return;
+  leavePage({ work: id });
+  clearInterval(predictionTimer);
+  closeTrackSheet();
+  Object.assign(state, { selected: null, station: null, railroad: null, line: null, car: null, predictions: null, work: id });
+  syncBack();
+  setFollow(false);
+  setUrlSelection();
+  applySelectionFilter();
+  showDetailView(true);
+  renderAll();
+  if (fly) frameWork(w);
+  if (isPhone) setSheet("");
+}
+function frameWork(w) {
+  workFeatures();
+  const place = workPlaces.get(w.id);
+  const b = new maplibregl.LngLatBounds();
+  if (!place) {
+    // Not traced yet (its track loads as the map nears it): the stations it
+    // names, for now, and again once it's traced.
+    workToFrame = w.id;
+    const pts = disruptionEnds(w) || w.stops.map((id) => state.stopPos.get(stopKey(w.agency, id))).filter(Boolean);
+    for (const p of pts) b.extend([p.lon, p.lat]);
+    if (!b.isEmpty()) frameBounds(b, 13);
+    return;
+  }
+  if (place.kind === "line") for (const c of place.coords) b.extend(c);
+  else b.extend([stationPos(place.st).lon, stationPos(place.st).lat]);
+  frameBounds(b, 13);
+}
+
+// When it's on: one stretch of time ("Since Jul 15, 2026", "until May
+// 2027"), or its windows ahead, one a row, the one on now marked.
+function workWhen(w) {
+  const a = AGENCIES[w.agency], now = Date.now();
+  const day = (ms, opts) => {
+    try { return dateFormat({ timeZone: a.tz || undefined, ...opts }).format(ms); } catch { return dateFormat(opts).format(ms); }
+  };
+  const date = (ms) => day(ms, { month: "short", day: "numeric", year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  const time = (ms) => fmtTime(new Date(ms).toISOString(), a.tz);
+  const ahead = w.periods.filter((p) => p.end == null || p.end >= now).sort((x, y) => (x.start ?? 0) - (y.start ?? 0));
+  const until = w.until ? `<p class="sub">${esc(w.until)}</p>` : "";
+  if (ahead.length <= 1) {
+    const p = ahead[0];
+    if (!p) return until || `<p>${esc(T("On now"))}</p>`;
+    const from = p.start && p.start > now ? T("From {date}", { date: `${date(p.start)}, ${time(p.start)}` }) : p.start ? T("Since {date}", { date: date(p.start) }) : T("On now");
+    const to = p.end ? ` · ${T("until {date}", { date: `${date(p.end)}, ${time(p.end)}` })}` : "";
+    return `<p>${esc(from + to)}</p>${w.until && !p.end ? until : ""}`;
+  }
+  const label = (ms) => {
+    const d = localDay(ms, a.tz), today = localDay(now, a.tz), tomorrow = localDay(now + 864e5, a.tz);
+    return d === today ? T("Today") : d === tomorrow ? T("Tomorrow") : day(ms, { weekday: "short", month: "short", day: "numeric" });
+  };
+  const shown = ahead.slice(0, 4);
+  const more = ahead.length - shown.length;
+  return `<ul class="work-windows">${shown.map((p) => {
+    const on = (p.start ?? 0) <= now;
+    return `<li${on ? ' class="on"' : ""}><span>${esc(label(p.start ?? now))}</span><span>${esc(`${time(p.start ?? now)} – ${p.end ? time(p.end) : ""}`)}</span>${on ? `<span class="work-now">${esc(T("now"))}</span>` : ""}</li>`;
+  }).join("")}</ul>${more > 0 ? `<p class="sub">${esc(Tn(more, "and {n} more window, until {date}", "and {n} more windows, until {date}", { date: date(ahead[ahead.length - 1].end ?? ahead[ahead.length - 1].start) }))}</p>` : until}`;
+}
+
+// A piece of work's own page: where it is and what it is, the lines it's
+// on, what it changes for trains, when, the trains due through it now, and
+// the railroad's own notice.
+function renderWork() {
+  const el = $("train-detail");
+  const w = works.find((x) => x.id === state.work);
+  if (!w) {
+    el.innerHTML = `<p class="empty">${esc(T("The railroad no longer lists this work."))}</p>`;
+    return;
+  }
+  const a = AGENCIES[w.agency];
+  workFeatures();
+  const place = workPlaces.get(w.id);
+  const sts = place?.stations || [];
+  // Its lines, by the names its stations' timetables give them.
+  const lines = new Set();
+  for (const st of sts) for (const m of st.members) if (m.agency === w.agency) for (const l of m.lines || []) if (!w.routes.length || aboutLine(w, l)) lines.add(l);
+  const lineLinks = [...lines].sort().map((l) => `<button type="button" class="hero-link work-line" data-open-line="${esc(l)}" data-line-railroad="${w.agency}" style="--hc:${lineColorOf(w.agency, l)}">${lineMark(w.agency, l)}<span>${esc(l)}</span><span class="hero-go" aria-hidden="true">›</span></button>`).join("");
+  const delay = w.delay && (w.delay[0] ? T("{a}–{b} min late", { a: w.delay[0], b: w.delay[1] }) : T("Up to {n} min late", { n: w.delay[1] }));
+  const chips = [`<span class="work-chip good">${esc(T("Trains running"))}</span>`,
+    w.oneTrack ? `<span class="work-chip">${esc(T("One track"))}</span>` : "",
+    delay ? `<span class="work-chip warn">${esc(delay)}</span>` : "",
+    w.skips ? `<span class="work-chip">${esc(T("Some stops skipped"))}</span>` : ""].join("");
+  const kind = place?.kind === "station" ? T("Station work") : T("Construction");
+  const hero = `<div class="hero work-hero">
+      <button type="button" class="agency-name hero-link" data-railroad="${w.agency}" style="color:${a.color}"><span class="rr-named">${railroadMark(w.agency)}${esc(a.name)}</span></button>
+      <div class="work-kind">${CONE_ICON}<span>${esc(kind)}${w.cause && fold(w.cause) !== fold(kind) && fold(w.cause) !== "construction" ? ` · ${esc(w.cause)}` : ""}</span></div>
+      <h2>${escTitle(workTitle(w))}</h2>
+      ${lineLinks ? `<div class="work-lines">${lineLinks}</div>` : ""}
+      <div class="work-chips">${chips}</div>
+    </div>`;
+  const when = `<section class="rr-sec"><h3 class="section-title">${esc(T("When"))}</h3><div class="work-when">${workWhen(w)}</div></section>`;
+  // Due through it: its railroad's trains with a stop on it still ahead.
+  const keys = new Set(sts.flatMap((st) => [...st.keys]));
+  const through = [...state.trains.values()].filter((t) => t.agency === w.agency && t.stops?.some((s) => s.status !== "past" && keys.has(s.key)));
+  const trains = `<section class="rr-sec"><h3 class="section-title">${esc(T("Trains through it now"))} <span class="rr-count">${through.length}</span></h3>
+    ${through.length ? runningList(a, through) : `<p class="empty">${esc(T("None of its trains are due through it right now."))}</p>`}</section>`;
+  const body = String(w.description || "").trim().replace(/\r/g, "");
+  const notice = `<section class="rr-sec"><h3 class="section-title">${esc(T("From {railroad}", { railroad: a.short || a.name }))}</h3>
+    <div class="work-notice"><p><strong>${esc(w.header)}</strong></p>${body && body !== w.header ? `<p>${esc(body.length > 900 ? `${body.slice(0, 900)}…` : body).replace(/\n+/g, "<br>")}</p>` : ""}
+    ${w.url ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(T("The railroad’s notice"))} ›</a>` : ""}</div></section>`;
+  renderParts(el, `work:${w.id}`, [hero, when, trains, notice]);
 }
 
 const BUS_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3.5" width="15" height="14" rx="3"/><path d="M4.5 10.5h15M8 20.5v-3M16 20.5v-3"/><circle cx="8.5" cy="14" r="0.9" fill="currentColor"/><circle cx="15.5" cy="14" r="0.9" fill="currentColor"/></svg>';
@@ -1497,7 +1773,7 @@ const OV_STATIONS = ["tt-stations-minor", "tt-stations-major", "tt-station-label
 // Where a railroad says no trains are running (the broken line, its gap and
 // its label): put away with the track they stand in for. They stayed on the
 // map over the pins and beside another country's, dashes with no line.
-const OV_DISRUPTIONS = ["tt-disruption-gap", "tt-disruption-line", "tt-disruption-label"];
+const OV_DISRUPTIONS = ["tt-disruption-gap", "tt-disruption-line", "tt-disruption-label", "tt-work-stripes", "tt-work-rings", "tt-work-label"];
 let ovBase = {}; // layer -> its own filter, before the overview narrows it (reset when the style is)
 // While a country is picked and the map is still out at its scale (short of
 // OV_VIEW_ZOOM), the map shows that country's alone: its track, its
@@ -1627,7 +1903,7 @@ function leaveCountry({ away = false } = {}) {
 }
 // A country's page on screen: what a tap on the map, or its back button, leaves.
 const countryPageShown = () => Boolean(ovFocus && openCountry && openCountry !== "*" && !isAway() &&
-  !(state.selected || state.station || state.railroad) && (!accountsOn() || state.tab === "browse"));
+  !(state.selected || state.station || state.railroad || state.work) && (!accountsOn() || state.tab === "browse"));
 map.on("moveend", overviewMoved);
 map.on("movestart", (e) => { if (!e.padding) ovHeld = false; }); // any move but the panel's: the country under the middle is picked again
 map.once("load", overviewMoved); // the opening view
@@ -1663,7 +1939,9 @@ function needTrack(agency) {
 // The track just indexed (or grown): everything placed on it goes back on.
 function resnap() {
   disruptionGeo = null;
+  workGeo = null;
   redrawDisruptions(); // traced along the track, now it's indexed
+  redrawWorks();
   snapCache.clear();
   snapStations();
   computePositions();
@@ -2027,6 +2305,7 @@ async function start() {
       computePositions();
       redrawStations();
       refreshDisruptions();
+      refreshWorks();
       stationsLoaded();
       if (wantedStation) selectStation(wantedStation); // abroad, once its region is in
       else if (AGENCIES[wantedRailroad]) {
@@ -2303,7 +2582,7 @@ function allRailroadsHtml() {
 // (from its timetables, data/overview.json), its railroads, and its
 // busiest stations.
 function openCountryPage(country) {
-  if (state.selected || state.station || state.railroad) goHome();
+  if (state.selected || state.station || state.railroad || state.work) goHome();
   if (accountsOn() && state.tab !== "browse") setTab("browse");
   else putPanelAway(false);
   if (openCountry !== country) countryFrom = openCountry === "*" ? "*" : countryFrom && openCountry ? countryFrom : null;
@@ -2503,11 +2782,11 @@ function setTab(tab) {
   if (!["trips", "browse", "history"].includes(tab)) return;
   const again = state.tab === tab;
   if (again && !isAway()) {
-    if (state.selected || state.station || state.railroad) goHome();
+    if (state.selected || state.station || state.railroad || state.work) goHome();
     return putPanelAway(true);
   }
   putPanelAway(false);
-  if (state.selected || state.station || state.railroad) goHome();
+  if (state.selected || state.station || state.railroad || state.work) goHome();
   state.tab = tab;
   $("view-list").dataset.tab = tab;
   for (const b of $("tabbar").querySelectorAll("[data-tab]")) {
@@ -3759,6 +4038,7 @@ function renderDetail() {
   if (pressing) { redrawAfterPress = true; return; }
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
+  if (state.work) return renderWork();
   if (state.railroad) return renderRailroad();
   if (state.station) return renderStation();
   const t = state.trains.get(state.selected);
@@ -4313,6 +4593,8 @@ function renderStation() {
       ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}
       ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
         <span><strong>${esc(T("No {railroad} trains here right now", { railroad: AGENCIES[d.agency].short }))}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
+      ${worksAt(st).map((w) => `<button type="button" class="oos-note work-note" data-work="${esc(w.id)}">${CONE_ICON}
+        <span><strong>${esc(T(workPlaces.get(w.id)?.kind === "station" ? "Construction here, trains running" : "Construction on this stretch, trains running"))}</strong><span>${esc(w.header)}</span></span><span class="sb-go" aria-hidden="true">›</span></button>`).join("")}
     </div>`;
   renderParts(el, `station:${st.id}`, [hero,
     rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${servedBy}</ul>`),
@@ -4487,7 +4769,7 @@ function openRailroad(id, { fly = true, line = null } = {}) {
   remember(line ? { kind: "line", id: `${id}|${line}`, agency: id, name: line } : { kind: "railroad", id, agency: id, name: AGENCIES[id].name });
   clearInterval(predictionTimer);
   leavePage({ railroad: id, line: line || null });
-  Object.assign(state, { selected: null, station: null, predictions: null, car: null, railroad: id, line });
+  Object.assign(state, { selected: null, station: null, predictions: null, car: null, railroad: id, line, work: null });
   focusCache.key = null;
   syncBack();
   setFollow(false);
@@ -5916,7 +6198,7 @@ function renderAll() {
   renderAgencies();
   renderResults();
   renderCredits();
-  if (state.selected || state.station || state.railroad) renderDetail();
+  if (state.selected || state.station || state.railroad || state.work) renderDetail();
   // A line opened before its trains loaded is traced once they have.
   if (state.railroad && focusCache.key !== `${state.railroad}|${state.line || ""}|${state.line ? lineColor(state.railroad, state.line) : AGENCIES[state.railroad].color}`) applyFocus();
 }
@@ -6010,6 +6292,8 @@ function setUrlSelection() {
   url.searchParams.delete("station");
   url.searchParams.delete("railroad");
   url.searchParams.delete("line");
+  url.searchParams.delete("work");
+  if (state.work) url.searchParams.set("work", state.work);
   if (state.selected) url.searchParams.set("train", state.selected);
   if (state.railroad) url.searchParams.set("railroad", state.railroad);
   if (state.line) url.searchParams.set("line", state.line);
@@ -6039,6 +6323,7 @@ function select(id, { fly = true } = {}) {
   if (state.trackSheet?.id !== id) closeTrackSheet();
   state.railroad = null;
   state.line = null;
+  state.work = null;
   syncBack();
   if (state.selected !== id) state.car = null;
   state.selected = id;
@@ -6107,6 +6392,7 @@ function selectStation(id, { fly = true } = {}) {
   state.selected = null;
   state.railroad = null;
   state.line = null;
+  state.work = null;
   state.station = id;
   state.predictions = null;
   syncBack();
@@ -6139,10 +6425,10 @@ function selectStation(id, { fly = true } = {}) {
 // likewise. Not to the page's parent: a train opened from the Northeast
 // Regional's page goes back to the Northeast Regional, not to Amtrak, and
 // Amtrak opened from every railroad goes back to "All railroads".
-const trail = []; // { train } | { station } | { railroad, line }
+const trail = []; // { train } | { station } | { railroad, line } | { work }
 const pageOpen = () => (state.selected ? { train: state.selected } : state.station ? { station: state.station }
-  : state.railroad ? { railroad: state.railroad, line: state.line || null } : null);
-const samePage = (a, b) => Boolean(a && b) && a.train === b.train && a.station === b.station && a.railroad === b.railroad && (a.line || null) === (b.line || null);
+  : state.work ? { work: state.work } : state.railroad ? { railroad: state.railroad, line: state.line || null } : null);
+const samePage = (a, b) => Boolean(a && b) && a.train === b.train && a.station === b.station && a.work === b.work && a.railroad === b.railroad && (a.line || null) === (b.line || null);
 // Before a page opens: the one it's opened from goes on the trail.
 function leavePage(next) {
   if (goingBack) return;
@@ -6162,6 +6448,7 @@ function backLabel() {
     const p = trail[i], t = p.train && state.trains.get(p.train), st = p.station && state.stations.get(p.station);
     if (t) return t.number ? T("Train {n}", { n: t.number }) : trainTitle(t);
     if (st) return st.name;
+    if (p.work && works.some((w) => w.id === p.work)) return T("Construction");
     // (Its name in full, cut short if long: Trenitalia Regionale's short
     // name is "Regionale", which is also its busiest line's.)
     if (p.railroad && AGENCIES[p.railroad]) return p.line || AGENCIES[p.railroad].name;
@@ -6192,7 +6479,9 @@ function closeDetailTo() {
     if (back.train && state.trains.has(back.train)) return select(back.train, { fly: false });
     if (back.station && state.stations.has(back.station)) return selectStation(back.station, { fly: false });
     if (back.railroad && AGENCIES[back.railroad]) return openRailroad(back.railroad, { fly: false, line: back.line || null });
+    if (back.work && works.some((w) => w.id === back.work)) return openWork(back.work, { fly: false });
   }
+  state.work = null;
   state.station = null;
   state.railroad = null;
   state.line = null;
@@ -6239,6 +6528,14 @@ map.on("mousemove", (e) => {
   const broken = map.getLayer("tt-disruption-gap") && map.queryRenderedFeatures(box, { layers: ["tt-disruption-gap"] })[0];
   if (broken) {
     popup.setLngLat(e.lngLat).setHTML(disruptionCard(broken.properties.id)).addTo(map);
+    popup._railHover = true;
+    return;
+  }
+  // Construction: its card, and a pointer, as it opens its page.
+  const work = workAt(near);
+  map.getCanvas().style.cursor = work ? "pointer" : "";
+  if (work) {
+    popup.setLngLat(e.lngLat).setHTML(workCard(work)).addTo(map);
     popup._railHover = true;
     return;
   }
@@ -6296,6 +6593,12 @@ map.on("click", (e) => {
     popup._railHover = true;
     return;
   }
+  // Construction opens its own page.
+  const work = workAt([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]]);
+  if (work) {
+    if (popup._railHover) { popup.remove(); popup._railHover = false; }
+    return openWork(work);
+  }
   if (popup._railHover) { popup.remove(); popup._railHover = false; }
   // A tap on the map itself puts the panel away, from whatever page is open
   // (unless it's closing Settings, which the same tap does).
@@ -6304,16 +6607,16 @@ map.on("click", (e) => {
   // page steps back to the country's page, and the country's page, tapped
   // out of, leaves the country.
   if (ovFocus && openCountry && openCountry !== "*" && !isAway()) {
-    if (state.selected || state.station || state.railroad) return goHome();
+    if (state.selected || state.station || state.railroad || state.work) return goHome();
     if (countryPageShown()) return leaveCountry({ away: true });
   }
-  if (state.selected || state.station || state.railroad) goHome();
+  if (state.selected || state.station || state.railroad || state.work) goHome();
   putPanelAway(true);
 });
 
 function goHome() {
   trail.length = 0; // home, not the page before
-  Object.assign(state, { station: null, railroad: null, line: null, car: null });
+  Object.assign(state, { station: null, railroad: null, line: null, car: null, work: null });
   setFollow(false);
   closeDetail();
 }
@@ -6418,6 +6721,8 @@ function openStop(li) {
   selectStation(li.dataset.stopStation); // Back from it goes to the train (the trail)
 }
 on("train-detail", "click", (e) => {
+  const work = e.target.closest("[data-work]");
+  if (work) return openWork(work.dataset.work);
   if (e.target.closest("[data-fold-past]")) {
     pastOpen.add(state.selected);
     return renderDetail();
@@ -6908,7 +7213,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (sheet) return toggleShortcuts(false);
     if (!$("settings-menu").hidden || typing) return; // closes the menu / clears the search
-    if (state.selected || state.station || state.railroad) goHome();
+    if (state.selected || state.station || state.railroad || state.work) goHome();
     return;
   }
   if (typing) return;
@@ -6920,7 +7225,7 @@ document.addEventListener("keydown", (e) => {
       break;
     case "/":
       e.preventDefault();
-      if (state.selected || state.station || state.railroad) goHome();
+      if (state.selected || state.station || state.railroad || state.work) goHome();
       if (openCountry && openCountry !== "*") closeCountryPage(); // its page has no search field
       putPanelAway(false);
       if (state.tab !== "browse") setTab("browse");
@@ -6931,7 +7236,7 @@ document.addEventListener("keydown", (e) => {
     case "?":
       return toggleShortcuts();
     case "b": case "B":
-      if (state.selected || state.station || state.railroad) closeDetail();
+      if (state.selected || state.station || state.railroad || state.work) closeDetail();
       break;
     case "f": case "F":
       if (open) $("follow-btn").click();
