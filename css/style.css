@@ -744,13 +744,32 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
    and reaches the top of its capitals; with no logo, a square of the color. */
 .rr-mark { display: inline-block; height: 0.7em; height: 1cap; margin-right: 0.3em; vertical-align: baseline; background: currentColor; -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain; }
 .rr-mark.none { aspect-ratio: 1; border-radius: 2px; -webkit-mask: none; mask: none; }
-/* A railroad's own page: its logo on a tile of its color, beside the name. */
-.rr-hero { display: flex; align-items: center; gap: var(--s3); }
-.rr-hero-text { min-width: 0; }
-.rr-hero h2 { overflow-wrap: break-word; }
-.rr-tile { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 13px; overflow: hidden; }
-.rr-tile .rr-mark { position: absolute; inset: 27% 14%; height: auto; margin: 0; }
-.rr-tile-name { font-weight: 800; letter-spacing: -0.02em; line-height: 1; white-space: nowrap; }
+/* A railroad's own page: a banner of its color with its logo, a card of its
+   numbers over the banner's foot, then its lines, fleet and about as tabs. */
+.rr-banner { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); margin-top: var(--s1); padding: var(--s3) var(--s4) 46px; border-radius: var(--r-lg); }
+.rr-banner-top { align-self: stretch; display: flex; justify-content: space-between; align-items: center; gap: var(--s2); font-size: var(--fs-xs); font-weight: 600; }
+.rr-banner-top > span:first-child { opacity: 0.85; }
+.rr-live { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, 0.16); font-weight: 500; white-space: nowrap; }
+.rr-live.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.rr-logo { display: block; max-width: 100%; margin: var(--s1) 0 2px; background: currentColor; -webkit-mask: no-repeat left center / contain; mask: no-repeat left center / contain; }
+.rr-banner h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; overflow-wrap: break-word; }
+.rr-numbers { flex: none; position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: -34px var(--s3) 0; padding: var(--s3) var(--s2); border-radius: var(--r-lg); background: var(--panel-solid); box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.12); text-align: center; }
+.rr-numbers > div + div { border-left: 1px solid var(--line); }
+.rr-numbers strong { display: block; font-size: var(--fs-xl); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rr-numbers span { font-size: var(--fs-xs); color: var(--muted); }
+.rr-numbers .good strong { color: var(--good); }
+.rr-numbers .warn strong { color: var(--warn); }
+.rr-numbers .wide { grid-column: span 2; }
+.rr-numbers .muted strong { color: var(--muted); }
+.rr-tabbed { flex: none; margin-top: var(--s4); }
+.rr-tabs { display: flex; padding: 3px; border-radius: var(--r-md); background: var(--hover); }
+.rr-tabs button { flex: 1; padding: 6px var(--s2); border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.rr-tabs button[aria-selected="true"] { background: var(--panel-solid); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.rr-tabbed [role="tabpanel"] { margin-top: var(--s2); }
+.rr-about { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s4); margin: var(--s3) var(--s1) 0; font-size: var(--fs-sm); }
+.rr-about dt { color: var(--muted); }
+.rr-about dd { margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .hero-title { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
 .hero h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; }
 /* Beside the number plate the title may shrink and wrap, never run past the panel. */

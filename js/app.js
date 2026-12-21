@@ -10,7 +10,7 @@ import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
-import { railroadMark, hasMark, railroadTile } from "./marks.js?v=dev";
+import { railroadMark, hasMark, railroadLogo } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
 
 // localStorage "tt-relay" overrides config.js, handy when testing a relay locally.
@@ -95,6 +95,8 @@ const state = {
   noticesCollapsed: store.get("tt-notices-collapsed", true),
   // Railroad page sections folded to their heading (remembered).
   rrCollapsed: new Set(store.get("tt-rr-collapsed", [])),
+  // The tab a railroad's page shows: its lines, fleet or about (remembered).
+  rrTab: store.get("tt-rr-tab", "lines"),
   servedOpen: new Set(),  // railroads whose lines are unfolded on station pages
   liftsOpen: false,      // a station's working elevators and escalators unfolded
   notices: { id: null, list: [], at: 0 }, // official notices for the selected train
@@ -4900,23 +4902,56 @@ function renderRailroad() {
     : avail.timetable ? avail.reason
     : estimated && estimated === trains.length ? T("Positions estimated from predicted times")
     : trains.length ? T("Live GPS positions") : loading ? T("Loading") : T("No trains reporting right now");
-  const updated = status?.at ? ` · ${T("updated {ago}", { ago: fmtAgo(status.at) })}` : "";
+  // The same, in a word or two for the banner.
+  const how = !avail.ok ? T("Not connected") : avail.timetable ? T("Timetable")
+    : estimated && estimated === trains.length ? T("Estimated") : trains.length ? T("Live GPS") : loading ? T("Loading") : T("No trains reporting");
+  const ago = status?.at ? fmtAgo(status.at) : "";
 
-  const hero = `<div class="hero rr-hero">
-      ${railroadTile(id, a.color, a.short)}
-      <div class="rr-hero-text">
-        <div class="agency-name" style="color:${a.color}">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
-        <h2>${esc(a.name)}</h2>
-        <p class="station-facts"><span>${esc(source)}${esc(updated)}</span></p>
-      </div>
+  // The banner: the railroad's color, its logo (with its name in it, where
+  // there's one) and what kind of railroad it is; its name beside the logo
+  // only when the logo doesn't spell it.
+  const logo = railroadLogo(id, a.color);
+  const hero = `<div class="rr-banner${logo.named ? " named" : ""}" style="background:${a.color};color:${logo.ink}">
+      <div class="rr-banner-top"><span>${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</span><span class="rr-live${how === T("Live GPS") ? " on" : ""}">${esc(how)}${ago ? ` · ${esc(ago)}` : ""}</span></div>
+      ${logo.html}
+      <h2${logo.named ? ' class="sr-only"' : ""}>${esc(a.name)}</h2>
     </div>`;
+
+  // Lines, fleet and about, one at a time.
+  const tabs = [lineList.length > 1 && ["lines", T("Lines")], fleet.count && ["fleet", T("Fleet")], ["about", T("About")]].filter(Boolean);
+  const tab = tabs.some(([k]) => k === state.rrTab) ? state.rrTab : tabs[0][0];
+  const body = tab === "lines"
+    ? `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`
+    : tab === "fleet" ? `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`
+    : `<dl class="rr-about">
+        <dt>${T("Positions")}</dt><dd>${esc(source)}</dd>
+        ${ago ? `<dt>${T("Updated")}</dt><dd>${esc(ago)}</dd>` : ""}
+        ${src ? `<dt>${T("Data")}</dt><dd>${creditHtml(creditOf(src, avail.timetable))}</dd>` : ""}
+      </dl>`;
+  const tabbed = `<section class="rr-tabbed">
+      <div class="rr-tabs" role="tablist">${tabs.map(([k, label]) => `<button type="button" role="tab" data-rr-tab="${k}" aria-selected="${k === tab}">${esc(label)}</button>`).join("")}</div>
+      <div role="tabpanel">${body}</div>
+    </section>`;
   renderParts(el, `railroad:${id}`, [hero,
+    railroadStats(trains, loading),
     !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "",
-    trainStats(trains, loading),
-    lineList.length > 1 ? rrSection("lines", T("Lines"), lineList.length,
-      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`) : "",
-    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`) : "",
-    src ? `<p class="estimate-note">${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}</p>` : ""]);
+    tabbed]);
+}
+
+// The railroad's numbers, on a card over the foot of its banner: trains
+// running, the share of them on time and how many are over 5 minutes late
+// (a feed that reports no delays, like Metra's, can't say the last two).
+function railroadStats(trains, loading) {
+  const cell = (n, label, cls = "") => `<div class="${cls}"><strong>${n}</strong><span>${label}</span></div>`;
+  if (loading) return `<div class="rr-numbers" aria-busy="true">${[T("running"), T("on time"), T("5+ min late")].map((l) => cell(`<span class="sk sk-stat" aria-label="${T("Loading")}"></span>`, l)).join("")}</div>`;
+  const late = trains.filter((t) => t.delayMin > 5).length;
+  const onTime = trains.filter((t) => t.delayMin != null && t.delayMin <= 5).length;
+  const known = onTime + late;
+  return `<div class="rr-numbers">
+      ${cell(trains.length, T("running"))}
+      ${known ? `${cell(`${Math.round((onTime / known) * 100)}%`, T("on time"), "good")}${cell(late, T("5+ min late"), late ? "warn" : "")}`
+        : trains.length ? cell("—", T("no delay data"), "muted wide") : `${cell("—", T("on time"), "muted")}${cell("—", T("5+ min late"), "muted")}`}
+    </div>`;
 }
 
 // Quiet hours: nothing of a railroad's is running, so its page says when
@@ -6461,6 +6496,12 @@ on("train-detail", "click", (e) => {
     if (openLineBtn) openLine(openLineBtn.dataset.lineRailroad, openLineBtn.dataset.openLine);
     else openRailroad(railroadBtn.dataset.railroad);
     return;
+  }
+  const rrTab = e.target.closest("[data-rr-tab]");
+  if (rrTab) {
+    state.rrTab = rrTab.dataset.rrTab;
+    store.set("tt-rr-tab", state.rrTab);
+    return renderDetail();
   }
   const section = e.target.closest("[data-rr-section]");
   if (section) {

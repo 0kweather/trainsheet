@@ -47,18 +47,36 @@ const MARKS = {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// The whole logo, text included, for the tile on a railroad's own page
-// (railroadTile), where a railroad shows none on a train's page because its
-// logo is only its name (img/marks/<name>-tile.png, 96px tall).
-const TILES = {
-  via: "via", brightline: "brightline", exo: "exo", go: "go", marc: "marc", metra: "metra", southshore: "southshore",
-  rtd: "rtd", caltrain: "caltrain", atrain: "atrain", tre: "tre", silverline: "silverline", texrail: "texrail",
-  upx: "upx", capmetro: "capmetro", efe: "efe", kci: "kci", ktmb: "ktm", ktmkomuter: "ktm", tehuia: "tehuia",
-  c2c: "c2c", lner: "lner", lumo: "lumo", lumowest: "lumo", scotrail: "scotrail", southern: "southern",
-  czgwtrain: "czgwtrain", eav: "eav", mob: "mob", obb: "obb", regionalps: "regionalps", thurbo: "thurbo", tpf: "tpf",
-  vivi: "vivi", cfl: "cfl", cplc: "cp", cplisboa: "cp", cpporto: "cp", cpreg: "cp", dsb: "dsb", vorestog: "dsb",
-  elron: "elron", goaheadnorge: "goaheadnorge", vr: "vr", mtrx: "vr", hsl: "vr", lokaltog: "lokaltog",
-  ouigo: "ouigo", renfe: "renfe", snalltaget: "snalltaget", ter: "ter", tgv: "tgv", vy: "vy",
+// The whole logo, with the railroad's name in it, for the banner at the top
+// of a railroad's own page (railroadLogo): the logo a train's page shows
+// with its name text kept, or, for a railroad that shows none there because
+// its logo is only its name, that wordmark (img/marks/<name>-full.png, 96px
+// tall, and its width over its height).
+const FULL = {
+  via: ["via", 2.25], brightline: ["brightline", 4.43], exo: ["exo", 3.04], go: ["go", 2.09], marc: ["marc", 3.84],
+  metra: ["metra", 3.67], southshore: ["southshore", 3.66], rtd: ["rtd", 2.2], caltrain: ["caltrain", 1.78],
+  atrain: ["atrain", 3.28], tre: ["tre", 1.68], silverline: ["silverline", 3.38], texrail: ["texrail", 3.12],
+  upx: ["upx", 3.18], capmetro: ["capmetro", 4.6], efe: ["efe", 2.31], kci: ["kci", 2.76], ktmb: ["ktm", 3.46],
+  ktmkomuter: ["ktm", 3.46], tehuia: ["tehuia", 2.5], c2c: ["c2c", 2.18], lner: ["lner", 2.11], lumo: ["lumo", 2.94],
+  lumowest: ["lumo", 2.94], scotrail: ["scotrail", 2.91], southern: ["southern", 2.28],
+  czgwtrain: ["czgwtrain", 4.64], eav: ["eav", 2.41], mob: ["mob", 2.17], obb: ["obb", 2.88],
+  regionalps: ["regionalps", 3.42], thurbo: ["thurbo", 3.92], tpf: ["tpf", 1.64], vivi: ["vivi", 3.17],
+  cfl: ["cfl", 3.84], cplc: ["cp", 1.94], cplisboa: ["cp", 1.94], cpporto: ["cp", 1.94], cpreg: ["cp", 1.94],
+  dsb: ["dsb", 1.11], vorestog: ["dsb", 1.11], elron: ["elron", 4.77], goaheadnorge: ["goaheadnorge", 3.53],
+  vr: ["vr", 2.4], mtrx: ["vr", 2.4], hsl: ["vr", 2.4], lokaltog: ["lokaltog", 2.32], ouigo: ["ouigo", 1.0],
+  renfe: ["renfe", 2.6], snalltaget: ["snalltaget", 4.17], ter: ["ter", 2.07], tgv: ["tgv", 2.21], vy: ["vy", 1.98],
+  amtrak: ["amtrak", 9.38], njt: ["njt", 4.54], ctrail: ["ctrail", 4.94], ace: ["ace", 3.9],
+  trirail: ["trirail", 4.58], septa: ["septa", 0.98], metrolink: ["metrolink", 8.41], coaster: ["coaster", 8.82],
+  sprinter: ["sprinter", 9.09], ontarionorthland: ["ontarionorthland", 10.71], sounder: ["sounder", 6.52],
+  frontrunner: ["frontrunner", 14.14], arriva: ["arriva", 3.43], czarriva: ["arriva", 3.43], bls: ["bls", 3.46],
+  leo: ["leo", 2.65], czleo: ["leo", 2.65], leoexpresssk: ["leo", 2.65], regiojet: ["regiojet", 3.89],
+  czregiojet: ["regiojet", 3.89], regiojetsk: ["regiojet", 3.89], trenitaliaic: ["trenitalia", 3.14],
+  trenitaliareg: ["trenitalia", 3.14], frecce: ["trenitalia", 3.14], hzpp: ["hzpp", 4.0], italo: ["italo", 3.98],
+  lka: ["lka", 1.7], mazowieckie: ["mazowieckie", 2.77], polregio: ["polregio", 1.1], skmt: ["skmt", 2.31],
+  srbijavoz: ["srbijavoz", 4.97], trentino: ["trentino", 3.06], wielkopolskie: ["wielkopolskie", 5.12],
+  zssk: ["zssk", 1.96], malartag: ["malartag", 4.76], nordjyske: ["nordjyske", 1.4], sj: ["sj", 1.5],
+  sjnord: ["sj", 1.5], skm: ["skm", 2.47], malopolskie: ["malopolskie", 2.33], tcdd: ["tcdd", 0.91],
+  star: ["star", 3.69],
 };
 
 export const hasMark = (id) => Boolean(MARKS[id]);
@@ -72,20 +90,22 @@ export function railroadMark(id, color = "") {
   return `<span class="rr-mark" style="${tint}aspect-ratio:${m[1]};-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`;
 }
 
-// At the top of a railroad's own page: the logo on a rounded tile of the
-// railroad's color, like an app icon; white, or near-black on a light color.
-// A railroad whose logo is only its name shows that whole logo here (TILES).
-// A railroad without one shows its short name on the tile instead, when
-// it's one short word (its logo is usually that name: VIA, GO, DSB), else
-// a train.
-export function railroadTile(id, color, short = "") {
-  const file = TILES[id] ? `${TILES[id]}-tile` : MARKS[id]?.[0], hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
+// The logo for the banner at the top of a railroad's own page, in the ink
+// that reads on the railroad's color (white, or near-black on a light one):
+// its full logo, else its silhouette, else nothing. named: whether the logo
+// spells the railroad's name, so the page needn't say it again beside it.
+export function railroadLogo(id, color) {
+  const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.62 ? "#1b1d21" : "#fff";
-  const url = file && `url(img/marks/${esc(file)}.png?v=dev)`;
-  const inner = file
-    ? `<span class="rr-mark" style="-webkit-mask-image:${url};mask-image:${url}"></span>`
-    : /^\S{1,5}$/u.test(short) ? `<span class="rr-tile-name" style="font-size:${short.length <= 3 ? 15 : short.length === 4 ? 13 : 11}px">${esc(short)}</span>`
-    : '<svg viewBox="0 0 24 24" width="26" height="26"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9.5 13.5h.01M14.5 13.5h.01M9 16.5l-2 4M15 16.5l2 4"/></g></svg>';
-  return `<span class="rr-tile" style="background:${hex};color:${ink}" aria-hidden="true">${inner}</span>`;
+  const full = FULL[id], m = full ? [`${full[0]}-full`, full[1]] : MARKS[id];
+  if (!m) return { html: "", named: false, ink };
+  // About the same area of ink whatever the logo's shape: a wordmark long
+  // and low, a roundel taller.
+  const h = Math.round(Math.min(58, Math.max(24, 58 / m[1] ** 0.42)));
+  const url = `url(img/marks/${esc(m[0])}.png?v=dev)`;
+  return {
+    html: `<span class="rr-logo" style="height:${h}px;width:${Math.round(h * m[1])}px;-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`,
+    named: Boolean(full), ink,
+  };
 }
