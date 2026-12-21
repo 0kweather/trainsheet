@@ -57,3 +57,19 @@ export function railroadMark(id, color = "") {
   const url = `url(img/marks/${esc(m[0])}.png?v=dev)`;
   return `<span class="rr-mark" style="${tint}aspect-ratio:${m[1]};-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`;
 }
+
+// At the top of a railroad's own page: the logo on a rounded tile of the
+// railroad's color, like an app icon; white, or near-black on a light color.
+// A railroad without one shows its short name on the tile instead, when
+// it's one short word (its logo is usually that name: VIA, GO, DSB), else
+// a train.
+export function railroadTile(id, color, short = "") {
+  const m = MARKS[id], hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.62 ? "#1b1d21" : "#fff";
+  const inner = m
+    ? `<span class="rr-mark" style="-webkit-mask-image:url(img/marks/${esc(m[0])}.png?v=dev);mask-image:url(img/marks/${esc(m[0])}.png?v=dev)"></span>`
+    : /^\S{1,5}$/u.test(short) ? `<span class="rr-tile-name" style="font-size:${short.length <= 3 ? 17 : short.length === 4 ? 14 : 12}px">${esc(short)}</span>`
+    : '<svg viewBox="0 0 24 24" width="30" height="30"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9.5 13.5h.01M14.5 13.5h.01M9 16.5l-2 4M15 16.5l2 4"/></g></svg>';
+  return `<span class="rr-tile" style="background:${hex};color:${ink}" aria-hidden="true">${inner}</span>`;
+}
