@@ -10,7 +10,7 @@ import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
-import { railroadMark, hasMark, railroadLogo } from "./marks.js?v=dev";
+import { railroadMark, hasMark, railroadTile } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
 
 // localStorage "tt-relay" overrides config.js, handy when testing a relay locally.
@@ -95,8 +95,6 @@ const state = {
   noticesCollapsed: store.get("tt-notices-collapsed", true),
   // Railroad page sections folded to their heading (remembered).
   rrCollapsed: new Set(store.get("tt-rr-collapsed", [])),
-  // The tab a railroad's page shows: its lines, fleet or about (remembered).
-  rrTab: store.get("tt-rr-tab", "lines"),
   servedOpen: new Set(),  // railroads whose lines are unfolded on station pages
   liftsOpen: false,      // a station's working elevators and escalators unfolded
   notices: { id: null, list: [], at: 0 }, // official notices for the selected train
@@ -3761,7 +3759,6 @@ function renderDetail() {
   if (pressing) { redrawAfterPress = true; return; }
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
-  $("view-train").classList.remove("rr-page"); // a railroad's own page sets it again (renderRailroad)
   if (state.railroad) return renderRailroad();
   if (state.station) return renderStation();
   const t = state.trains.get(state.selected);
@@ -3826,25 +3823,14 @@ function renderDetail() {
   const keepScroll = el.scrollTop;
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
-  // The header leads with the trip, "Briançon → Romans - Bourg-de-Péage",
-  // which wraps however long its names; above it the railroad's wordmark
-  // (else its mark and name) and the train's number; under it the line,
-  // which opens the line's page (with no line or just the one, the
-  // railroad's). With no destination known the line is the headline.
-  const logo = railroadLogo(t.agency, a.color, 30);
-  const rrLink = `<button type="button" class="hero-rr hero-link${logo.named ? " named" : ""}" data-railroad="${t.agency}" style="color:${a.color}" title="${esc(a.name)}">${logo.named ? `${logo.html}<span class="sr-only">${esc(a.name)}</span>` : `<span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span>`}</button>`;
-  const toLine = t.route && !singleLine(t.agency);
-  const lineAttrs = toLine
-    ? `data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || lineColorOf(t.agency, t.route)}"`
-    : `data-railroad="${t.agency}" style="--hc:${a.color}"`;
-  const trip = t.destination
-    ? `${t.origin ? `${escTitle(t.origin)}<span class="arrow" aria-label="${esc(T("to"))}"> → </span>` : `${T("to")} `}${escTitle(t.destination)}`
-    : "";
   const hero = `<div class="hero">
-      <div class="hero-id">${rrLink}${t.number ? plate(t.number, a.color, "sm") : ""}</div>
-      ${trip
-        ? `<h2 class="hero-trip">${trip}</h2>${t.route ? `<button type="button" class="hero-link hero-line" ${lineAttrs}>${escTitle(t.route)}<span class="hero-go" aria-hidden="true">›</span></button>` : ""}`
-        : `<h2 class="hero-trip"><button type="button" class="hero-link" ${lineAttrs}>${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button></h2>`}
+      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>
+      <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
+        // The title is the train's line: it opens the line's page (or, with
+        // no line or just the one, the railroad's).
+        ? `<button type="button" class="hero-link" data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`
+        : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2></div>
+      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
       <div class="hero-actions">
         ${statusSpan(t, "pill")}
         ${trackButton(t)}
@@ -3853,7 +3839,7 @@ function renderDetail() {
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
   renderParts(el, `train:${t.id}`, [hero, tiles, crowdSection(t), noticesHtml(t), stops, onBoardFor(t), historySection(t)]);
-  if (opened) flipPlate(el.querySelector(".hero-id .plate > span"));
+  if (opened) flipPlate(el.querySelector(".hero-title .plate > span"));
   el.scrollTop = keepScroll;
   const strip = el.querySelector(".consist-strip"), list = el.querySelector(".stops-scroll");
   if (strip) strip.scrollLeft = stripScroll.get(t.id) || 0;
@@ -4879,9 +4865,6 @@ function renderRailroad() {
   if (state.line) return renderLine();
   const id = state.railroad, a = AGENCIES[id], el = $("train-detail");
   if (state.car?.page && state.car.fleet != null) return fleetModelPage(id, el);
-  // Its banner runs to the panel's edges and carries the Back button, so the
-  // panel's own top row is hidden (css: .rr-page).
-  $("view-train").classList.add("rr-page");
   const src = SOURCES.find((s) => s.agencies.includes(id));
   const avail = src ? sourceAvailability(src) : { ok: false };
   const status = state.sourceStatus[src?.id];
@@ -4917,60 +4900,23 @@ function renderRailroad() {
     : avail.timetable ? avail.reason
     : estimated && estimated === trains.length ? T("Positions estimated from predicted times")
     : trains.length ? T("Live GPS positions") : loading ? T("Loading") : T("No trains reporting right now");
-  // The same, in a word or two for the banner.
-  const how = !avail.ok ? T("Not connected") : avail.timetable ? T("Timetable")
-    : estimated && estimated === trains.length ? T("Estimated") : trains.length ? T("Live GPS") : loading ? T("Loading") : T("No trains reporting");
-  const ago = status?.at ? fmtAgo(status.at) : "";
+  const updated = status?.at ? ` · ${T("updated {ago}", { ago: fmtAgo(status.at) })}` : "";
 
-  // The banner: the railroad's color, its logo (with its name in it, where
-  // there's one) and what kind of railroad it is; its name beside the logo
-  // only when the logo doesn't spell it.
-  const logo = railroadLogo(id, a.color);
-  // On a phone the sheet's grab handle sits above the banner: it takes the banner's colour.
-  $("panel").style.setProperty("--rr-c", a.color);
-  $("panel").style.setProperty("--rr-ink", logo.ink);
-  const hero = `<div class="rr-banner${logo.named ? " named" : ""}" style="background:${a.color};color:${logo.ink}">
-      <div class="rr-banner-top"><button type="button" class="rr-back" data-rr-back><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(backLabel())}</span></button><span class="rr-live${how === T("Live GPS") ? " on" : ""}">${esc(how)}${ago ? ` · ${esc(ago)}` : ""}</span></div>
-      ${logo.html}
-      <h2${logo.named ? ' class="sr-only"' : ""}>${esc(a.name)}</h2>
-      <div class="rr-kind">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
+  const hero = `<div class="hero rr-hero">
+      ${railroadTile(id, a.color, a.short)}
+      <div class="rr-hero-text">
+        <div class="agency-name" style="color:${a.color}">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
+        <h2>${esc(a.name)}</h2>
+        <p class="station-facts"><span>${esc(source)}${esc(updated)}</span></p>
+      </div>
     </div>`;
-
-  // Lines, fleet and about, one at a time.
-  const tabs = [lineList.length > 1 && ["lines", T("Lines")], fleet.count && ["fleet", T("Fleet")], ["about", T("About")]].filter(Boolean);
-  const tab = tabs.some(([k]) => k === state.rrTab) ? state.rrTab : tabs[0][0];
-  const body = tab === "lines"
-    ? `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`
-    : tab === "fleet" ? `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`
-    : `<dl class="rr-about">
-        <dt>${T("Positions")}</dt><dd>${esc(source)}</dd>
-        ${ago ? `<dt>${T("Updated")}</dt><dd>${esc(ago)}</dd>` : ""}
-        ${src ? `<dt>${T("Data")}</dt><dd>${creditHtml(creditOf(src, avail.timetable))}</dd>` : ""}
-      </dl>`;
-  const tabbed = `<section class="rr-tabbed">
-      <div class="rr-tabs" role="tablist">${tabs.map(([k, label]) => `<button type="button" role="tab" data-rr-tab="${k}" aria-selected="${k === tab}">${esc(label)}</button>`).join("")}</div>
-      <div role="tabpanel">${body}</div>
-    </section>`;
   renderParts(el, `railroad:${id}`, [hero,
-    railroadStats(trains, loading),
     !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "",
-    tabbed]);
-}
-
-// The railroad's numbers, on a card over the foot of its banner: trains
-// running, the share of them on time and how many are late (over 5 minutes)
-// (a feed that reports no delays, like Metra's, can't say the last two).
-function railroadStats(trains, loading) {
-  const cell = (n, label, cls = "") => `<div class="${cls}"><strong>${n}</strong><span>${label}</span></div>`;
-  if (loading) return `<div class="rr-numbers" aria-busy="true">${[T("running"), T("on time"), T("late")].map((l) => cell(`<span class="sk sk-stat" aria-label="${T("Loading")}"></span>`, l)).join("")}</div>`;
-  const late = trains.filter((t) => t.delayMin > 5).length;
-  const onTime = trains.filter((t) => t.delayMin != null && t.delayMin <= 5).length;
-  const known = onTime + late;
-  return `<div class="rr-numbers">
-      ${cell(trains.length, T("running"))}
-      ${known ? `${cell(`${Math.round((onTime / known) * 100)}%`, T("on time"), "good")}${cell(late, T("late"), late ? "warn" : "")}`
-        : trains.length ? cell("—", T("no delay data"), "muted wide") : `${cell("—", T("on time"), "muted")}${cell("—", T("late"), "muted")}`}
-    </div>`;
+    trainStats(trains, loading),
+    lineList.length > 1 ? rrSection("lines", T("Lines"), lineList.length,
+      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`) : "",
+    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`) : "",
+    src ? `<p class="estimate-note">${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}</p>` : ""]);
 }
 
 // Quiet hours: nothing of a railroad's is running, so its page says when
@@ -6516,13 +6462,6 @@ on("train-detail", "click", (e) => {
     else openRailroad(railroadBtn.dataset.railroad);
     return;
   }
-  if (e.target.closest("[data-rr-back]")) return closeDetail();
-  const rrTab = e.target.closest("[data-rr-tab]");
-  if (rrTab) {
-    state.rrTab = rrTab.dataset.rrTab;
-    store.set("tt-rr-tab", state.rrTab);
-    return renderDetail();
-  }
   const section = e.target.closest("[data-rr-section]");
   if (section) {
     const key = section.dataset.rrSection;
@@ -7084,7 +7023,7 @@ let sheetDragged = false;
   const panel = $("panel");
   let drag = null;
   panel?.addEventListener("pointerdown", (e) => {
-    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .rr-banner-top, .page-head, .page-top")) return;
+    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head, .page-top")) return;
     if (e.target.closest("input, select, textarea")) return;
     drag = { y: e.clientY, id: e.pointerId, h: panel.getBoundingClientRect().height, moving: false, samples: [] };
     sheetDragged = false;
