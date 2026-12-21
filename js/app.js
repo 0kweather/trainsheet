@@ -3826,14 +3826,25 @@ function renderDetail() {
   const keepScroll = el.scrollTop;
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
+  // The header leads with the trip, "Briançon → Romans - Bourg-de-Péage",
+  // which wraps however long its names; above it the railroad's wordmark
+  // (else its mark and name) and the train's number; under it the line,
+  // which opens the line's page (with no line or just the one, the
+  // railroad's). With no destination known the line is the headline.
+  const logo = railroadLogo(t.agency, a.color, 30);
+  const rrLink = `<button type="button" class="hero-rr hero-link${logo.named ? " named" : ""}" data-railroad="${t.agency}" style="color:${a.color}" title="${esc(a.name)}">${logo.named ? `${logo.html}<span class="sr-only">${esc(a.name)}</span>` : `<span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span>`}</button>`;
+  const toLine = t.route && !singleLine(t.agency);
+  const lineAttrs = toLine
+    ? `data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || lineColorOf(t.agency, t.route)}"`
+    : `data-railroad="${t.agency}" style="--hc:${a.color}"`;
+  const trip = t.destination
+    ? `${t.origin ? `${escTitle(t.origin)}<span class="arrow" aria-label="${esc(T("to"))}"> → </span>` : `${T("to")} `}${escTitle(t.destination)}`
+    : "";
   const hero = `<div class="hero">
-      <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="color:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>
-      <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
-        // The title is the train's line: it opens the line's page (or, with
-        // no line or just the one, the railroad's).
-        ? `<button type="button" class="hero-link" data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`
-        : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2></div>
-      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
+      <div class="hero-id">${rrLink}${t.number ? plate(t.number, a.color, "sm") : ""}</div>
+      ${trip
+        ? `<h2 class="hero-trip">${trip}</h2>${t.route ? `<button type="button" class="hero-link hero-line" ${lineAttrs}>${escTitle(t.route)}<span class="hero-go" aria-hidden="true">›</span></button>` : ""}`
+        : `<h2 class="hero-trip"><button type="button" class="hero-link" ${lineAttrs}>${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button></h2>`}
       <div class="hero-actions">
         ${statusSpan(t, "pill")}
         ${trackButton(t)}
@@ -3842,7 +3853,7 @@ function renderDetail() {
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
   renderParts(el, `train:${t.id}`, [hero, tiles, crowdSection(t), noticesHtml(t), stops, onBoardFor(t), historySection(t)]);
-  if (opened) flipPlate(el.querySelector(".hero-title .plate > span"));
+  if (opened) flipPlate(el.querySelector(".hero-id .plate > span"));
   el.scrollTop = keepScroll;
   const strip = el.querySelector(".consist-strip"), list = el.querySelector(".stops-scroll");
   if (strip) strip.scrollLeft = stripScroll.get(t.id) || 0;

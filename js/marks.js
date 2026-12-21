@@ -94,7 +94,9 @@ export function railroadMark(id, color = "") {
 // that reads on the railroad's color (white, or near-black on a light one):
 // its full logo, else its silhouette, else nothing. named: whether the logo
 // spells the railroad's name, so the page needn't say it again beside it.
-export function railroadLogo(id, color) {
+// size: the tallest it may be (the banner's 58px; a train page's header
+// draws it smaller, at 30), the rest scaled to match.
+export function railroadLogo(id, color, size = 58) {
   const hex = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7079";
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const ink = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.62 ? "#1b1d21" : "#fff";
@@ -102,7 +104,7 @@ export function railroadLogo(id, color) {
   if (!m) return { html: "", named: false, ink };
   // About the same area of ink whatever the logo's shape: a wordmark long
   // and low, a roundel taller.
-  const h = Math.round(Math.min(58, Math.max(24, 58 / m[1] ** 0.42)));
+  const h = Math.round(Math.min(58, Math.max(24, 58 / m[1] ** 0.42)) * size / 58);
   const url = `url(img/marks/${esc(m[0])}.png?v=dev)`;
   return {
     html: `<span class="rr-logo" style="height:${h}px;width:${Math.round(h * m[1])}px;-webkit-mask-image:${url};mask-image:${url}" aria-hidden="true"></span>`,

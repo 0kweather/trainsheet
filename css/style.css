@@ -779,12 +779,19 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-about dt { color: var(--muted); }
 .rr-about dd { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.hero-title { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s2); }
+/* A train's header: the railroad's wordmark and the train's number, the trip
+   as the headline, the line under it in its color. */
+.hero-id { display: flex; align-items: center; gap: var(--s2); min-height: 30px; }
+.hero-rr { display: inline-flex; align-items: center; min-width: 0; font-size: var(--fs-xs); font-weight: 600; }
+.hero-rr:hover { opacity: 0.8; }
+.hero .hero-trip { margin-top: var(--s3); font-weight: 800; letter-spacing: -0.02em; overflow-wrap: break-word; }
+.hero-trip .arrow { color: var(--faint); font-weight: 600; }
+.hero-link.hero-line { display: block; margin-top: var(--s2); font-size: var(--fs-sm); font-weight: 500; color: var(--hc); }
+.hero-link.hero-line:hover { color: var(--hc); opacity: 0.85; }
+:root[data-theme="dark"] .hero-link.hero-line, :root[data-theme="dark"] .hero-link.hero-line:hover { color: color-mix(in oklab, var(--hc), #fff 30%); }
+#view-train .hero-actions { justify-content: space-between; }
 .hero h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -0.015em; line-height: 1.15; }
 /* Beside the number plate the title may shrink and wrap, never run past the panel. */
-.hero-title h2 { min-width: 0; overflow-wrap: break-word; }
-.hero .od { margin: var(--s2) 0 0; font-size: var(--fs-md); }
-.hero .od .arrow { color: var(--faint); margin: 0 var(--s1); }
 
 /* Status and the Track button share one line. */
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
