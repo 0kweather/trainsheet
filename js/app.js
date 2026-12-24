@@ -2796,7 +2796,8 @@ const TICKET_ICON = $("tabbar")?.querySelector('[data-tab="trips"] svg')?.outerH
 const CAL_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M12 12.5v5M9.5 15h5"/></g></svg>';
 const CHART_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 19.5V13M10 19.5V6.5M15 19.5V10M20 19.5V4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 const PROVIDER_NAMES = { google: "Google", facebook: "Facebook", apple: "Apple", github: "GitHub", azure: "Microsoft", discord: "Discord" };
-const localDay = (ms = Date.now(), tz) => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined }).format(ms); } catch { return new Intl.DateTimeFormat("en-CA").format(ms); } };
+// (Its formatters are kept, dateFormat's: making one is slow, and search asks for many.)
+const localDay = (ms = Date.now(), tz) => { try { return dateFormat({ timeZone: tz || undefined }, "en-CA").format(ms); } catch { return dateFormat({}, "en-CA").format(ms); } };
 const addDaysIso = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 // The panel put away: the page you're on chosen again, or a tap on the map
@@ -3474,7 +3475,7 @@ function routeHtml({ from, to }) {
   if (!routeTrains.has(key)) {
     routeTrains.set(key, "loading");
     findTrains(from.id, to.id, day).catch(() => ({ trains: [], exact: true }))
-      .then((r) => { routeTrains.set(key, r); renderResults(); });
+      .then((r) => { routeTrains.set(key, r); scheduleResults(); });
   }
   const got = routeTrains.get(key);
   const other = day !== t0 && day !== t1;
@@ -3500,7 +3501,57 @@ function routeHtml({ from, to }) {
 }
 let laterShown = new Map(); // a train later today's key -> the train, as Browse lists them
 
+// Search folds names (accents dropped, lower case) to match them, and folding
+// is the slow part: done afresh for every timetable run on every keystroke,
+// it's hundreds of thousands of names, a second or more a letter on a phone.
+// The same names (stops, lines, railroads, stations) come up again and
+// again, so each is folded once and kept.
+const foldedNames = new Map();
+function foldOnce(s) {
+  s = s == null ? "" : String(s);
+  let f = foldedNames.get(s);
+  if (f === undefined) foldedNames.set(s, (f = fold(s)));
+  return f;
+}
+// Whether every term is in one of the names. Terms have no spaces, so this
+// is the same as looking in the names joined by spaces. A train number is
+// only lower-cased: folding it changes nothing and there are a great many.
+const termsIn = (terms, number, names) => {
+  const n = number == null ? "" : String(number).toLowerCase();
+  return terms.every((w) => n.includes(w) || names.some((x) => foldOnce(x).includes(w)));
+};
+// A railroad's own names, folded; and the terms they don't already match,
+// left for each of its trains to (none: every one of its trains matches).
+const railroadHay = (a) => foldOnce(`${a.name} ${a.short} ${a.region}`);
+const termsLeft = (terms, a) => { const hay = railroadHay(a); return terms.filter((w) => !hay.includes(w)); };
+// A station's names, folded, kept with the station (a region's arriving
+// replaces the map of stations but not the stations already in it).
+const stationHays = new WeakMap();
+function stationHay(st) {
+  let h = stationHays.get(st);
+  if (h === undefined) {
+    h = [st.name, st.place, ...st.members.flatMap((m) => [m.name, ...(m.lines || []), AGENCIES[m.agency]?.short])].map(foldOnce).join(" ");
+    stationHays.set(st, h);
+  }
+  return h;
+}
+// The results drawn again once, at the next frame, however many keystrokes,
+// timetables and regions have come in since: each would otherwise search
+// everything again in turn while the rider is typing.
+let resultsFrame = 0;
+function scheduleResults() {
+  if (resultsFrame) return;
+  resultsFrame = requestAnimationFrame(() => {
+    resultsFrame = 0;
+    renderResults();
+  });
+}
+
 function renderResults() {
+  if (resultsFrame) {
+    cancelAnimationFrame(resultsFrame);
+    resultsFrame = 0;
+  }
   // Matched with accents dropped, in any script: "hameenlinna" finds Hämeenlinna.
   const q = fold(state.query.trim());
   const el = $("results");
@@ -3525,8 +3576,8 @@ function renderResults() {
   for (const t of state.trains.values()) {
     if (!inLists(t) || !agencyFiltered(t.agency)) continue;
     const a = AGENCIES[t.agency];
-    const hay = fold(`${a.name} ${a.short} ${a.region} ${t.number} ${t.route} ${t.origin} ${t.destination} ${t.nextStop}`);
-    if (!terms.every((w) => hay.includes(w))) continue;
+    const left = termsLeft(terms, a);
+    if (left.length && !termsIn(left, t.number, [t.route, t.origin, t.destination, t.nextStop])) continue;
     const exact = String(t.number).toLowerCase() === q || terms.includes(String(t.number).toLowerCase());
     matches.push({ t, score: (exact ? 0 : 1) + (a.kind === "intercity" ? 0 : 0.5) });
   }
@@ -3534,7 +3585,7 @@ function renderResults() {
   const stationHits = [];
   for (const st of state.stations.values()) {
     if (!st.agencies.some((id) => agencyShown(id) && agencyFiltered(id))) continue;
-    const hay = fold(`${st.name} ${st.place} ${st.members.map((m) => `${m.name} ${m.lines.join(" ")} ${AGENCIES[m.agency].short}`).join(" ")}`);
+    const hay = stationHay(st);
     if (terms.every((w) => hay.includes(w))) stationHits.push(st);
   }
   stationHits.sort((a, b) => (b.major - a.major) || (b.members.length - a.members.length) || a.name.localeCompare(b.name));
@@ -3546,8 +3597,8 @@ function renderResults() {
   const stationBlock = stationHtml ? `<div class="group-title">${T("Stations")}</div>${stationHtml}` : "";
 
   // Railroads and lines, opening their pages.
-  const has = (hay) => terms.every((w) => fold(hay).includes(w));
-  const railroads = Object.entries(AGENCIES).filter(([id, a]) => agencyFiltered(id) && has(`${a.name} ${a.short} ${a.region}`))
+  const has = (hay) => terms.every((w) => hay.includes(w));
+  const railroads = Object.entries(AGENCIES).filter(([id, a]) => agencyFiltered(id) && has(railroadHay(a)))
     .sort((x, y) => (q ? 0 : byName(x[1].name, y[1].name)));
   const railroadBlock = railroads.length ? `<div class="group-title">${T("Railroads")}</div>` + railroads.slice(0, q ? 4 : 8).map(([id, a]) => {
     const n = [...state.trains.values()].filter((t) => t.agency === id).length;
@@ -3557,8 +3608,8 @@ function renderResults() {
       <span class="count">${T("{n} running", { n })} ›</span>
     </button>`;
   }).join("") : "";
-  const lines = allLines().filter((l) => agencyFiltered(l.agency) && has(`${l.name} ${AGENCIES[l.agency].name} ${AGENCIES[l.agency].short}`))
-    .sort((x, y) => Number(!fold(x.name).startsWith(q)) - Number(!fold(y.name).startsWith(q)) || y.running - x.running);
+  const lines = allLines().filter((l) => agencyFiltered(l.agency) && termsIn(terms, null, [l.name, AGENCIES[l.agency].name, AGENCIES[l.agency].short]))
+    .sort((x, y) => Number(!foldOnce(x.name).startsWith(q)) - Number(!foldOnce(y.name).startsWith(q)) || y.running - x.running);
   const lineBlock = lines.length ? `<div class="group-title">${T("Lines")}</div>` + lines.slice(0, 6).map((l) => {
     const a = AGENCIES[l.agency];
     return `<button class="result" data-open-line="${esc(l.name)}" data-line-railroad="${l.agency}">
@@ -3627,7 +3678,7 @@ function departures() {
     departuresDataAsked = true;
     departuresLoaded = fetch("data/departures.json?v=dev").then((r) => r.json()).then((d) => {
       departuresData = { ...decodeDepartures(d), ...departuresData };
-      if (state.query) renderResults();
+      if (state.query) scheduleResults();
     }).catch((err) => console.warn("departures", err));
   }
   return departuresData;
@@ -3741,7 +3792,7 @@ function searchStations(q, limit = 6) {
   if (!terms.length) return [];
   const hits = [];
   for (const st of state.stations.values()) {
-    const name = fold(st.name), hay = `${name} ${fold(st.place || "")} ${st.members.map((m) => fold(m.name)).join(" ")}`;
+    const name = foldOnce(st.name), hay = `${name} ${foldOnce(st.place)} ${st.members.map((m) => foldOnce(m.name)).join(" ")}`;
     if (!terms.every((w) => hay.includes(w))) continue;
     const trips = st.members.reduce((n, m) => n + (m.trips || 0), 0);
     hits.push({ st, score: (name.startsWith(terms[0]) ? 0 : 1) - Math.min(0.9, trips / 2000) - (st.major ? 0.3 : 0) });
@@ -3778,6 +3829,7 @@ function laterToday(terms, q) {
   for (const [id, d] of Object.entries(all)) {
     const a = AGENCIES[id];
     if (!a || !agencyShown(id) || !agencyFiltered(id) || !d.runs) continue;
+    const left = termsLeft(terms, a);
     const [y, m, day] = d.start.split("-").map(Number), today = zoneDay(d.tz);
     const first = Math.round((today - Date.UTC(y, m - 1, day)) / 86400000);
     // Today's service day, and yesterday's trains still to leave after midnight.
@@ -3790,8 +3842,7 @@ function laterToday(terms, q) {
         const number = d.unnumbered ? null : key;
         if (at <= now || (number && running.has(`${id}|${number}`))) continue;
         const origin = d.stops[from] || "", dest = d.stops[to] || "";
-        const hay = fold(`${a.name} ${a.short} ${a.region} ${number || ""} ${line} ${origin} ${dest}`);
-        if (!terms.every((w) => hay.includes(w))) continue;
+        if (left.length && !termsIn(left, number, [line, origin, dest])) continue;
         const exact = Boolean(number) && (String(number).toLowerCase() === q || terms.includes(String(number).toLowerCase()));
         out.push({ id, key, number, line, origin, dest, at, dep, idx, start, tz: d.tz, exact });
       }
@@ -3800,6 +3851,14 @@ function laterToday(terms, q) {
   return out.sort((x, y) => Number(y.exact) - Number(x.exact) || x.at - y.at);
 }
 
+// A train coming up, with its day's label ("Tomorrow", "Fri, Dec 26")
+// worked out only if it's shown: a search can find thousands, and dates are
+// slow to write.
+const upcoming = (u, tomorrow) => Object.defineProperty(u, "dayLabel", {
+  get() { return localDay(u.at) === tomorrow ? T("Tomorrow") : tripDate(u.dayIso); },
+  enumerable: true,
+});
+
 // Trains that next leave on a later day in the departures window: each run's
 // first service day after today.
 function futureTrains(terms, q) {
@@ -3807,21 +3866,20 @@ function futureTrains(terms, q) {
   for (const [id, d] of Object.entries(all)) {
     const a = AGENCIES[id];
     if (!a || !agencyShown(id) || !agencyFiltered(id) || !d.runs) continue;
+    const left = termsLeft(terms, a);
     const [y, m, day] = d.start.split("-").map(Number), today = zoneDay(d.tz);
     const first = Math.round((today - Date.UTC(y, m - 1, day)) / 86400000);
+    const starts = []; // each day's start, worked out once (time zones are slow to ask)
     for (const [key, line, from, to, dep, days] of d.runs) {
       let idx = Math.max(first + 1, 0);
       while (idx <= 13 && !(days & (1 << idx))) idx++;
       if (idx > 13) continue;
       const number = d.unnumbered ? null : key;
       const origin = d.stops[from] || "", dest = d.stops[to] || "";
-      const hay = fold(`${a.name} ${a.short} ${a.region} ${number || ""} ${line} ${origin} ${dest}`);
-      if (!terms.every((w) => hay.includes(w))) continue;
+      if (left.length && !termsIn(left, number, [line, origin, dest])) continue;
       const exact = Boolean(number) && (String(number).toLowerCase() === q || terms.includes(String(number).toLowerCase()));
-      const start = serviceStart(today - (first - idx) * 86400000, d.tz), at = start + dep * 60000;
-      const dayIso = addDaysIso(d.start, idx);
-      const dayLabel = localDay(at) === tomorrow ? T("Tomorrow") : tripDate(dayIso);
-      out.push({ id, key, number, line, origin, dest, at, dep, idx, start, tz: d.tz, exact, dayIso, dayLabel });
+      const start = (starts[idx] ??= serviceStart(today - (first - idx) * 86400000, d.tz)), at = start + dep * 60000;
+      out.push(upcoming({ id, key, number, line, origin, dest, at, dep, idx, start, tz: d.tz, exact, dayIso: addDaysIso(d.start, idx) }, tomorrow));
     }
   }
   // Past the departures window, from each railroad's own calendar (tt.ahead),
@@ -3833,10 +3891,15 @@ function futureTrains(terms, q) {
   for (const [id, d] of Object.entries(all)) {
     const a = AGENCIES[id];
     if (!a || !agencyShown(id) || !agencyFiltered(id) || !d.runs) continue;
+    const left = termsLeft(terms, a);
     const windowEnd = addDaysIso(d.start, 13);
     if (windowEnd >= last) continue;
-    const tt = scheduleOf(id);
-    if (tt.loading || tt.failed || !tt.ahead || !tt.stops) continue;
+    // A whole timetable is big (all of them together, well over a hundred
+    // megabytes), so one is fetched only for a railroad the search names
+    // ("amtrak 66") or the filter picks; one already loaded is used anyway.
+    const named = state.filters.agency === id || terms.some((w) => w && foldOnce(`${a.name} ${a.short}`).includes(w));
+    const tt = scheduleCache[id] || (named ? scheduleOf(id) : null);
+    if (!tt || tt.loading || tt.failed || !tt.ahead || !tt.stops) continue;
     const until = tt.ahead.until < last ? tt.ahead.until : last;
     let day = windowEnd >= tomorrow ? addDaysIso(windowEnd, 1) : tomorrow;
     for (; day <= until; day = addDaysIso(day, 1)) {
@@ -3848,13 +3911,11 @@ function futureTrains(terms, q) {
         if (seen.has(k)) continue;
         const number = tt.unnumbered ? null : key;
         const origin = tt.stops[stops[0][0]]?.[0] || "", dest = tt.stops[stops[stops.length - 1][0]]?.[0] || "";
-        const hay = fold(`${a.name} ${a.short} ${a.region} ${number || ""} ${line} ${origin} ${dest}`);
-        if (!terms.every((w) => hay.includes(w))) continue;
+        if (left.length && !termsIn(left, number, [line, origin, dest])) continue;
         seen.add(k);
         const exact = Boolean(number) && (String(number).toLowerCase() === q || terms.includes(String(number).toLowerCase()));
         const at = day_.base + dep * 60000;
-        const dayLabel = localDay(at) === tomorrow ? T("Tomorrow") : tripDate(day);
-        out.push({ id, key, number, line, origin, dest, at, dep, idx: -1, start: day_.base, tz: tt.tz, exact, dayIso: day, dayLabel });
+        out.push(upcoming({ id, key, number, line, origin, dest, at, dep, idx: -1, start: day_.base, tz: tt.tz, exact, dayIso: day }, tomorrow));
       }
     }
   }
@@ -3881,7 +3942,7 @@ function scheduleOf(id) {
     scheduleCache[id] = { loading: true };
     fetch(`data/${departures()[id]?.file || `schedules/${id}.json`}?v=dev`).then((r) => r.json()).then((d) => {
       scheduleCache[id] = d;
-      if (state.query) renderResults();
+      if (state.query) scheduleResults();
     }).catch((err) => {
       scheduleCache[id] = { failed: true };
       console.warn("schedule", id, err);
@@ -6253,7 +6314,10 @@ setInterval(() => {
 function renderAll() {
   renderTracked();
   renderAgencies();
-  renderResults();
+  // While searching, each region and feed arriving would search everything
+  // again: once a frame is enough.
+  if (state.query.trim() || filtersOn()) scheduleResults();
+  else renderResults();
   renderCredits();
   if (state.selected || state.station || state.railroad || state.work) renderDetail();
   // A line opened before its trains loaded is traced once they have.
@@ -6897,7 +6961,7 @@ on("search", "input", (e) => {
     dataRegions()?.then((m) => m?.loadAll());
   }
   state.query = e.target.value;
-  renderResults();
+  scheduleResults();
   if (isPhone && state.query) setSheet("expanded");
 });
 on("filters", "change", (e) => {
@@ -6929,7 +6993,10 @@ on("search-cancel", "click", () => {
 });
 on("search", "focus", () => { if (isPhone) setSheet("expanded"); });
 on("search", "keydown", (e) => {
-  if (e.key === "Enter") $("results").querySelector("[data-select]")?.click();
+  if (e.key === "Enter") {
+    if (resultsFrame) renderResults(); // the last letters' results first
+    $("results").querySelector("[data-select]")?.click();
+  }
   if (e.key === "Escape") {
     e.target.value = "";
     state.query = "";
