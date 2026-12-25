@@ -16,7 +16,7 @@ Stop codes are Amtrak's station codes.
 
     python3 scripts/build_ct.py
 """
-import datetime, json
+import datetime, json, math, re, sys
 from collections import defaultdict
 from feeds import AMTRAK_GTFS, DATA, get_zip, minutes, rows as csv_rows
 
@@ -24,8 +24,10 @@ HL_URL = "https://ctrides.com/hlgtfs.zip"  # CTrail's own Hartford Line trains o
 AMTRAK_URL = AMTRAK_GTFS  # carries Shore Line East
 SLE_ROUTE = "42948"
 
-# Hartford Line stop ids -> Amtrak codes; Shore Line East already uses them.
-HL_CODES = {"1": "NHV", "2": "STS", "3": "WFD", "4": "MDN", "5": "BER", "6": "HFD", "7": "WND", "8": "WNL", "9": "SPG"}
+# The Hartford Line's stations. Its feed has its own stop ids, renumbered at
+# will (1-9 until November 2026, then 58-73), so hl_codes() matches its stops
+# by name or place; Shore Line East's already are Amtrak's codes.
+HL_STATIONS = ["NHV", "STS", "WFD", "MDN", "BER", "HFD", "WND", "WNL", "SPG"]
 NAMES = {"NHV": "New Haven Union Station", "STS": "State Street", "WFD": "Wallingford", "MDN": "Meriden",
          "BER": "Berlin", "HFD": "Hartford", "WND": "Windsor", "WNL": "Windsor Locks", "SPG": "Springfield",
          "OSB": "Old Saybrook", "WSB": "Westbrook", "CLN": "Clinton", "MDS": "Madison", "GUI": "Guilford",
@@ -56,6 +58,35 @@ def service_days(zf):
     return days
 
 
+def hl_codes(hl, amtrak):
+    """The Hartford Line feed's stop ids -> Amtrak codes: by name ("STATE
+    STREET STATION" is State Street), or else the nearest of the line's
+    stations in Amtrak's timetable, within 700 m."""
+    plain = lambda name: re.sub(r"[^a-z]+", " ", re.sub(r"\bstation\b", "", name.lower())).strip()
+    by_name = {plain(NAMES[code]): code for code in HL_STATIONS}
+    places = {s["stop_id"]: (float(s["stop_lat"]), float(s["stop_lon"]))
+              for s in rows(amtrak, "stops.txt") if s["stop_id"] in HL_STATIONS}
+
+    def metres(s, place):
+        lat, lon = float(s["stop_lat"]), float(s["stop_lon"])
+        return math.hypot(lat - place[0], (lon - place[1]) * math.cos(math.radians(lat))) * 111_195
+
+    codes = {}
+    for s in rows(hl, "stops.txt"):
+        code = by_name.get(plain(s["stop_name"]))
+        if not code and places:
+            near = min(places, key=lambda c: metres(s, places[c]))
+            code = near if metres(s, places[near]) < 700 else None
+        if code:
+            codes[s["stop_id"]] = code
+        else:
+            print(f"::warning::Hartford Line stop {s['stop_id']} ({s['stop_name']}) matches no station: left out")
+    missing = set(HL_STATIONS) - set(codes.values())
+    if missing:
+        print(f"::warning::no Hartford Line stop found for {', '.join(sorted(missing))}")
+    return codes
+
+
 stops, trips = {}, defaultdict(dict)  # number -> {(line, stops): mask}
 access = {}                           # code -> 1 step-free, 0 not (where a timetable says)
 weekday = defaultdict(set)            # code -> trips on the busiest weekday
@@ -78,6 +109,7 @@ def add(zf, line, keep, number, code_of):
             stops[code] = [NAMES[code], round(float(s["stop_lat"]), 5), round(float(s["stop_lon"]), 5)]
         if code in NAMES and s.get("wheelchair_boarding") in ("1", "2"):
             access.setdefault(code, 1 if s["wheelchair_boarding"] == "1" else 0)
+    empty = set()  # train numbers left out for having no stops we know
     for trip_id, seq in times.items():
         t = picked[trip_id]
         n = number(t)
@@ -85,6 +117,9 @@ def add(zf, line, keep, number, code_of):
             continue
         seq.sort()
         pattern = tuple((code, arr, dep) for _, code, arr, dep in seq if code in NAMES)
+        if not pattern:
+            empty.add(n)
+            continue
         dates = days[t["service_id"]]
         mask = 0
         for d in dates:
@@ -96,16 +131,24 @@ def add(zf, line, keep, number, code_of):
             visits[code] += len(dates)
             if any(d.weekday() < 5 for d in dates):
                 weekday[code].add(n)
+    if empty:
+        print(f"::warning::{line}: left out {len(empty)} trains with no known stops: {', '.join(sorted(empty))}")
 
 
 # Hartford Line: CTrail trips only ("CTrail 4404"); "4400B" legs are buses.
-hl = get(HL_URL)
+hl, amtrak = get(HL_URL), get(AMTRAK_URL)
+codes = hl_codes(hl, amtrak)
 add(hl, "Hartford Line", lambda t: True,
     lambda t: (lambda n: None if n.endswith("B") else n)(t["trip_short_name"].replace("CTrail", "").strip()),
-    lambda sid: HL_CODES.get(sid, sid))
+    codes.get)
 # Shore Line East, from Amtrak's timetable (it's Amtrak-run).
-add(get(AMTRAK_URL), "Shore Line East", lambda t: t["route_id"] == SLE_ROUTE,
+add(amtrak, "Shore Line East", lambda t: t["route_id"] == SLE_ROUTE,
     lambda t: t["trip_short_name"] or None, lambda sid: sid)
+
+# Without a whole line the last timetable is better than this one.
+for line in ("Hartford Line", "Shore Line East"):
+    if not any(line in ls for ls in lines_at.values()):
+        sys.exit(f"no {line} trains with stops: keeping the last data/ctrail.json")
 
 stations = [[code, name, lat, lon, sorted(lines_at[code]), "", code, visits[code],
              len(weekday[code]) or None, access.get(code), "America/New_York"]
