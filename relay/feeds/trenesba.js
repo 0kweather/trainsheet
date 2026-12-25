@@ -5,6 +5,7 @@
 
 const UPSTREAM = "https://api-servicios.sofse.gob.ar/v1/arribos/estacion/";
 const IDENTIFYING_UA = "Trainsheet/1.0 (+https://trainsheet.com)";
+const PATIENCE_MS = 8 * 1000; // a station that never answers mustn't hold up the rest
 const STATIONS = [50, 300, 229, 65, 1, 79, 119, 368, 386, 392, 380, 435, 165, 125, 297, 411, 427, 178, 232, 42, 58];
 
 // An ISO time as whole seconds, or null.
@@ -59,7 +60,7 @@ function merge(answers) {
 
 export async function fetchFeed(env, name, ctx) {
   const answers = await Promise.all(STATIONS.map((sid) =>
-    fetch(`${UPSTREAM}${sid}`, { headers: { "User-Agent": IDENTIFYING_UA } })
+    fetch(`${UPSTREAM}${sid}`, { headers: { "User-Agent": IDENTIFYING_UA }, signal: AbortSignal.timeout(PATIENCE_MS) })
       .then((r) => (r.ok ? r.json() : null)).catch(() => null)));
   if (!answers.some(Boolean)) return new Response("No station answered", { status: 502 });
   return new Response(JSON.stringify(merge(answers)), { headers: { "Content-Type": "application/json; charset=utf-8" } });
