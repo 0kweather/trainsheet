@@ -347,6 +347,9 @@ export async function loadMtaStatic() {
 
 const evTime = (s) => s.departure?.time || s.arrival?.time || 0;
 const arrTime = (s) => s.arrival?.time || s.departure?.time || 0;
+// The feed's own seconds late for the time evTime gives, or null (the relay's
+// recorder, relay/recorder.js, reads it where a stop has no timetabled time).
+const evLate = (s) => (s.departure?.time ? s.departure.delay : s.arrival?.delay) ?? null;
 
 // Works out where a trip is from its (predicted) stop times: at a station, or
 // part-way between the last stop it left and the next one it will reach.
@@ -392,6 +395,7 @@ function mtaStops(agency, list, lookup, now, nextStop, dwellingAt, tz = "America
     status: s === nextStop ? "next" : evTime(s) < now ? "past" : "future",
     track: s.track || null,
     scheduled: s.scheduled ? new Date(s.scheduled * 1000).toISOString() : null,
+    lateSec: evLate(s),
   }));
 }
 
@@ -721,7 +725,8 @@ async function parseCtrail(board) {
       const idx = torontoDay(day + 43200) - ttStart; // same clock as New York
       const runs = (mask) => idx >= 0 && idx < 14 ? (mask >> idx) & 1 : (mask >> (7 + (((idx - 7) % 7) + 7) % 7)) & 1;
       const [, line, pat] = pats.find((p) => runs(p[0])) || [];
-      if (!pat || now < day + pat[0][2] * 60 - 3600 || now > day + pat[pat.length - 1][1] * 60 + 4 * 3600) continue;
+      // (A train whose stops the build didn't know has none.)
+      if (!pat?.length || now < day + pat[0][2] * 60 - 3600 || now > day + pat[pat.length - 1][1] * 60 + 4 * 3600) continue;
       // The board's time at New Haven against the timetable's.
       const key = `${day}:${number}`, nh = pat.findIndex(([code]) => code === "NHV");
       const a = live.get(number);
@@ -826,6 +831,14 @@ export async function loadRuns(agency, slack, now = nowSec()) {
   if (!tt) return loadSchedule(agency);
   // Slow enough to see the hour out: the next one's.
   return Math.floor(localMinutes(nowSec(), idx.tz) / 60) === hour ? tt : loadRuns(agency, slack);
+}
+// Lets go of every timetable read so far, to be read afresh when next needed
+// (the relay's recorder goes through every railroad's in one small memory).
+export function forgetTimetables() {
+  for (const k of Object.keys(schedules)) delete schedules[k];
+  runsFiles.clear();
+  runsIndex = null;
+  tripsStatic = goTimetable = ctTimetable = mtaStatic = null;
 }
 const clocks = {};
 // Minutes past midnight at epoch second `sec` in time zone `tz`.
@@ -1226,6 +1239,7 @@ function addTrip(t, agency, tripId, tu, west, now) {
     arr: iso(s.arrival?.time), dep: iso(s.departure?.time),
     status: i === nextIdx ? "next" : nextIdx < 0 || i < nextIdx ? "past" : "future",
     here: i === nextIdx && dwelling,
+    lateSec: evLate(s),
   }));
   if (next) {
     t.nextStop = west.stops[next.stopId][0];

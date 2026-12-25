@@ -16,7 +16,10 @@
 //                       train number reached its last stop, day by day (the
 //                       last 30 trips recorded; see "Track record" below).
 //   GET /delays/:railroad/:number -> how late it was at each of its stops,
-//                       day by day, over the last eight weeks (Delays by stop).
+//                       day by day, over the last eight weeks (Delays by stop;
+//                       other railroads than Amtraker's: Delays everywhere).
+//   GET /delays      -> each recorded feed's last read: when, how many trains
+//                       it had, how many told their lateness, any error.
 //   GET /feed/:id    -> the upstream feed, byte for byte. For railroads that
 //                       publish positions and predicted stop times as two
 //                       GTFS-realtime feeds, both, back to back: concatenated
@@ -26,11 +29,12 @@
 //                       a viewer opens or tracks it, never polled for all.
 
 import { FEEDS as PLUGIN_FEEDS } from "./feeds/index.js";
+import { RECORDED, SOURCE_OF } from "./recorder-sources.js";
 
 const CACHE_SECONDS = 15;
 const feedMem = new Map(); // feed -> { at, bytes, type }: its last good copy
 const STALE_MS = 5 * 60 * 1000; // how old a copy may be served when the railroad refuses
-const RELAY_VERSION = "2026-10-19 (Swiftly: COASTER, SPRINTER, A-train)";
+const RELAY_VERSION = "2026-12-25 (Delays recorded for every railroad that reports them)";
 // Sent where a railroad's terms ask callers to say who they are.
 const IDENTIFYING_UA = "Trainsheet/1.0 (+https://trainsheet.com)";
 
@@ -722,6 +726,50 @@ async function recordRuns(env) {
   return runs.length;
 }
 
+// ---------- Delays everywhere ----------
+// The same record for every other railroad whose feed tells how late its
+// trains are (recorder-sources.js), read by the site's own parsers
+// (recorder.js). Each source has a Store of its own ("delays:lirr"), which
+// does the reading: it keeps what's been heard of the trains now running,
+// and one row per train number, its days and stops together. A finished
+// trip is then one row written, and forgetting its oldest day none, so a day
+// of some 50,000 trains stays within the free plan's 100,000 rows written.
+// Sources are read one at a time, North America's first: their Stores share
+// a memory, and the parsers' caches in it. One failing or hanging doesn't
+// stop the rest, and a turn ends before the next begins.
+const RECORD_ONE_MS = 40 * 1000;
+const RECORD_TURN_MS = 4 * 60 * 1000;
+const delaysStore = (env, id) => env.STORE.get(env.STORE.idFromName(`delays:${id}`));
+async function recordEverywhere(env, at) {
+  if (!env.STORE) return;
+  const started = Date.now(), turn = Math.floor(at / (5 * 60 * 1000));
+  const due = Object.entries(RECORDED).filter(([id, r], i) => {
+    if (id in FEEDS && !FEEDS[id](env)) return false; // its key isn't set
+    const every = (r.every || 5) / 5;
+    return turn % every === i % every;
+  }).map(([id]) => id);
+  while (due.length && Date.now() - started < RECORD_TURN_MS) {
+    const id = due.shift();
+    try {
+      const res = await Promise.race([delaysStore(env, id).fetch(`https://store/everywhere/read?src=${id}`, { method: "POST" }),
+        new Promise((_, no) => setTimeout(() => no(new Error("took too long")), RECORD_ONE_MS))]);
+      if (!res.ok) console.warn("delays", id, await res.text());
+    } catch (err) { console.warn("delays", id, err.message); }
+  }
+  if (due.length) console.warn("delays: no time left for", due.join(", "));
+}
+// What each source's last read came to. Kept a minute.
+let recordedMem = null; // { at, json }
+async function recordedStatus(env) {
+  if (recordedMem && Date.now() - recordedMem.at < 60 * 1000) return recordedMem.json;
+  const json = Object.fromEntries(await Promise.all(Object.keys(RECORDED).map(async (id) => {
+    if (id in FEEDS && !FEEDS[id](env)) return [id, { off: "no key" }];
+    try { return [id, await (await delaysStore(env, id).fetch("https://store/everywhere/status")).json()]; } catch (err) { return [id, { error: err.message }]; }
+  })));
+  recordedMem = { at: Date.now(), json };
+  return json;
+}
+
 // SEPTA's elevator outages (its API sends no CORS headers), kept two minutes.
 let septaLifts = null; // { at, body }
 async function fetchSeptaLifts() {
@@ -863,7 +911,7 @@ async function recordTracks(env) {
 // Transit's token), and in their own copies a table of the usual tracks and
 // one of finished trips.
 export class Store {
-  constructor(ctx) { this.ctx = ctx; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
   async fetch(request) {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/tracks/record") return this.recordTracks(await request.json());
@@ -872,6 +920,9 @@ export class Store {
     if (pathname === "/history/query") return Response.json(this.queryRuns(searchParams.get("rr"), searchParams.get("num")));
     if (pathname === "/delays/record") return this.recordDelays(await request.json());
     if (pathname === "/delays/query") return Response.json(this.queryDelays(searchParams.get("rr"), searchParams.get("num")));
+    if (pathname === "/everywhere/read") return this.readEverywhere(searchParams.get("src"));
+    if (pathname === "/everywhere/query") return Response.json(this.queryEverywhere(searchParams.get("rr"), searchParams.get("num")));
+    if (pathname === "/everywhere/status") return Response.json((await this.ctx.storage.get("last")) || {});
     if (request.method === "POST") {
       await this.ctx.storage.put("data", await request.json());
       return new Response("ok");
@@ -961,17 +1012,72 @@ export class Store {
     }
     return { days, stops: [...stops.values()].sort((a, b) => a.idx - b.idx) };
   }
+  // Delays everywhere: one source's read (recorder.js, loaded only here, so
+  // the site's code costs the relay's other requests nothing).
+  trips() {
+    const sql = this.ctx.storage.sql;
+    // days: { day: [[stop, minutes late], ...] }; last: its newest day.
+    sql.exec("CREATE TABLE IF NOT EXISTS trips (rr TEXT, num TEXT, last TEXT, days TEXT, PRIMARY KEY (rr, num)) WITHOUT ROWID");
+    return sql;
+  }
+  async readEverywhere(id) {
+    const now = Date.now(), storage = this.ctx.storage, last = (await storage.get("last")) || {};
+    try {
+      const { readSource } = await import("./recorder.js");
+      const was = (await storage.get("running")) || "{}", state = JSON.parse(was);
+      // NJ Transit's stop lists are gathered over several reads: carried
+      // over in the Store, since this copy may not outlive the turn.
+      if (id === "njt" && !njtMem) { const st = await storage.get("njt"); if (st) njtMem = { st: JSON.parse(st), at: 0, json: null }; }
+      const { trains, noted, rows } = await readSource(id, state, (req) => relay.fetch(req, this.env, this.ctx), now);
+      if (id === "njt" && njtMem?.st) await storage.put("njt", JSON.stringify(njtMem.st));
+      const sql = this.trips();
+      for (const r of rows) this.keepTrip(sql, r);
+      // Railroads renumber: once a week, what's left of trains that no longer run.
+      let pruned = last.pruned || now;
+      if (now - pruned > 7 * 86400000) { sql.exec("DELETE FROM trips WHERE last < ?", this.oldest(now)); pruned = now; }
+      const running = JSON.stringify(state);
+      if (running !== was) await storage.put("running", running);
+      await storage.put("last", { at: now, ms: Date.now() - now, trains, noted, wrote: rows.length, total: (last.total || 0) + rows.length, pruned });
+      return new Response("ok");
+    } catch (err) {
+      await storage.put("last", { ...last, failed: now, error: String(err?.message || err).slice(0, 300) });
+      return new Response(String(err?.message || err), { status: 500 });
+    }
+  }
+  oldest(now) { return new Date(now - DELAY_KEEP_DAYS * 86400000).toISOString().slice(0, 10); }
+  daysOf(sql, rr, num) {
+    const row = sql.exec("SELECT days FROM trips WHERE rr = ? AND num = ?", rr, num).toArray()[0];
+    return row ? JSON.parse(row.days) : {};
+  }
+  // A finished trip; one written before (its train went quiet, then came
+  // back) keeps the stops it had.
+  keepTrip(sql, { rr, num, day, d }) {
+    const days = this.daysOf(sql, rr, num), now = new Set(d.map(([c]) => c)), oldest = this.oldest(Date.now());
+    days[day] = [...(days[day] || []).filter(([c]) => !now.has(c)), ...d];
+    for (const k of Object.keys(days)) if (k < oldest) delete days[k];
+    sql.exec("INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?)", rr, num, Object.keys(days).sort().pop() || day, JSON.stringify(days));
+  }
+  // In queryDelays' shape. A stop's place is where it comes on the longest day.
+  queryEverywhere(rr, num) {
+    const all = this.daysOf(this.trips(), rr, num), days = Object.keys(all).sort().reverse();
+    const stops = new Map();
+    for (const d of Object.values(all).sort((a, b) => b.length - a.length)) for (const [code] of d) if (!stops.has(code)) stops.set(code, { code, idx: stops.size, d: days.map(() => null) });
+    days.forEach((day, i) => { for (const [code, min] of all[day]) stops.get(code).d[i] = min; });
+    return { days, stops: [...stops.values()] };
+  }
   queryRuns(rr, num) {
     return { runs: this.runs().exec("SELECT day, origin, dest, delay FROM runs WHERE rr = ? AND num = ? ORDER BY day DESC LIMIT 30", rr, num).toArray() };
   }
 }
 
-export default {
+const relay = {
   // The Cron Trigger, every five minutes: the tracks posted at the big
-  // terminals (Usual tracks) and the trips that have finished (Track record).
+  // terminals (Usual tracks), the trips that have finished (Track record)
+  // and every other railroad's delays (Delays everywhere).
   async scheduled(event, env, ctx) {
     ctx.waitUntil(recordTracks(env).catch((err) => console.warn("tracks", err.message)));
     ctx.waitUntil(recordRuns(env).catch((err) => console.warn("history", err.message)));
+    ctx.waitUntil(recordEverywhere(env, event.scheduledTime || Date.now()).catch((err) => console.warn("delays", err.message)));
   },
 
   async fetch(request, env, ctx) {
@@ -1081,6 +1187,22 @@ export default {
       }
     }
 
+    if (pathname === "/delays") {
+      if (!env.STORE) return new Response("Not configured", { status: 404, headers: CORS });
+      return Response.json(await recordedStatus(env), { headers: { ...CORS, "Cache-Control": "public, max-age=60" } });
+    }
+    // A number, or for a railroad without them its trains' key ("KSK@0815").
+    const every = pathname.match(/^\/delays\/([a-z0-9]+)\/([^/]{1,60})$/), from = every && Object.hasOwn(SOURCE_OF, every[1]) && SOURCE_OF[every[1]];
+    if (from) {
+      if (!env.STORE) return new Response("Not configured", { status: 404, headers: CORS });
+      try {
+        const r = await delaysStore(env, from).fetch(`https://store/everywhere/query?${new URLSearchParams({ rr: every[1], num: decodeURIComponent(every[2]) })}`);
+        return new Response(r.body, { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+      } catch (err) {
+        return new Response(`Storage error: ${err.message}`, { status: 502, headers: CORS });
+      }
+    }
+
     const hist = pathname.match(/^\/history\/(amtrak|via|brightline)\/(\w{1,6})$/);
     if (hist) {
       const store = runsStore(env);
@@ -1177,3 +1299,4 @@ export default {
     return response;
   },
 };
+export default relay;
