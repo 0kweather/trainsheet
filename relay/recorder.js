@@ -13,7 +13,7 @@
 // here are the trains the site shows, by the same numbers and stop ids.
 
 import { relays } from "./recorder-shim.js"; // first: what the parsers expect of a browser
-import { SOURCES, AGENCIES, fetchSource, loadSchedule, runNow, forgetTimetables } from "../js/sources.js?v=dev";
+import { SOURCES, AGENCIES, fetchSource, loadSchedule, runNow, localMinutes, forgetTimetables } from "../js/sources.js?v=dev";
 import { RECORDED } from "./recorder-sources.js";
 
 const MIN = 60 * 1000;
@@ -32,11 +32,33 @@ function local(tz, ms) {
 }
 const codeOf = (key) => String(key).slice(String(key).indexOf(":") + 1);
 
+// When a numbered train is timetabled at its stops today: { code: ms }. A
+// timetable covers two weeks from its start; past them (its weekly refresh
+// failed), runNow goes by the weekday, which a holiday or a new timetable
+// makes wrong. Then, and where today isn't one of its days, only the times
+// every version of the train agrees on count.
+export function plannedTimes(tt, number, now) {
+  const pats = tt && !tt.unnumbered && number != null ? tt.trips[number] : null;
+  if (!pats?.length) return new Map();
+  const sec = now / 1000, inDate = now < Date.parse(`${tt.start}T00:00:00Z`) + 14 * 86400000;
+  const today = runNow(tt, String(number), sec, 3 * 3600);
+  if (inDate && today) return new Map(today.pat.map(([id, , dep]) => [String(id), (today.day + dep * 60) * 1000]));
+  const mins = new Map(); // stop -> its minute of the day, or null where versions differ
+  for (const [, , pat] of pats) for (const [id, , dep] of pat) mins.set(String(id), mins.has(String(id)) && mins.get(String(id)) !== dep ? null : dep);
+  const midnight = sec - localMinutes(sec, tt.tz) * 60, out = new Map();
+  for (const [id, dep] of mins) {
+    if (dep == null) continue;
+    // The one nearest now, today's or yesterday's still going.
+    const at = [midnight, midnight - 86400].map((d) => (d + dep * 60) * 1000).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+    out.set(id, Math.round(at / 1000) * 1000);
+  }
+  return out;
+}
+
 // A train's stops still ahead that something live says the lateness of:
 // [{ code, at, sch }] in ms, at being when it's expected.
 export function stopsAhead(t, src, tt, now) {
-  const run = tt && !tt.unnumbered && t.number != null && tt.trips[t.number] ? runNow(tt, String(t.number), now / 1000, 3 * 3600) : null;
-  const planned = new Map((run?.pat || []).map(([id, , dep]) => [String(id), (run.day + dep * 60) * 1000]));
+  const planned = plannedTimes(tt, t.number, now);
   const late = t.delayMin != null && Number.isFinite(t.delayMin) ? t.delayMin * MIN : null;
   const out = [];
   for (const s of t.stops || []) {
@@ -114,7 +136,10 @@ export async function readSource(id, state, relayFetch, now = Date.now()) {
   try {
     const trains = await fetchSource(source, `https://relay.trainsheet.invalid/${id}`);
     const tts = {};
-    if (src.tt) for (const a of src.rr) tts[a] = await loadSchedule(a).catch(() => null);
+    if (src.tt) for (const a of src.rr) {
+      const tt = await loadSchedule(a).catch(() => null);
+      tts[a] = tt && (tt.tz ? tt : { ...tt, tz: AGENCIES[a]?.tz || "America/New_York" });
+    }
     const noted = note(state, trains, src, tts, now);
     return { trains: trains.length, noted, rows: finished(state, src.every || 5, now) };
   } finally {

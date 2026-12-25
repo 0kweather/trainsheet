@@ -61,6 +61,7 @@ access = {}                           # code -> 1 step-free, 0 not (where a time
 weekday = defaultdict(set)            # code -> trips on the busiest weekday
 visits = defaultdict(int)             # code -> stops in the two weeks
 lines_at = defaultdict(set)
+unknown = defaultdict(int)            # line -> trips left out, their stops unknown
 
 
 def add(zf, line, keep, number, code_of):
@@ -85,6 +86,9 @@ def add(zf, line, keep, number, code_of):
             continue
         seq.sort()
         pattern = tuple((code, arr, dep) for _, code, arr, dep in seq if code in NAMES)
+        if len(pattern) < 2:  # its stops go by ids we don't know: no train to show
+            unknown[line] += 1
+            continue
         dates = days[t["service_id"]]
         mask = 0
         for d in dates:
@@ -115,6 +119,8 @@ out = {"start": today.isoformat(), "stops": {c: s for c, s in stops.items() if c
        "stations": stations}
 path = DATA / "ctrail.json"
 path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
+for line, n in unknown.items():
+    print(f"::warning::{line}: {n} trips left out, their stop ids unknown (HL_CODES)")
 print(f"wrote {path} ({path.stat().st_size // 1024} KB): {len(out['stops'])} stops, {len(out['trips'])} train numbers")
 
 st_path = DATA / "stations.json"

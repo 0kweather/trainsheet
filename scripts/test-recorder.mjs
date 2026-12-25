@@ -52,10 +52,10 @@ assert.equal(stopsAhead(train([stop("B", 13, "next", { scheduled: iso(10) })], {
 // No number: kept by its last stop's timetabled time, however late it is and
 // whatever stops are left; the lateness is the feed's own.
 {
-  const state = {}, s = { rr: ["rtd"], tt: true }, un = { ...tt, unnumbered: true };
-  const r = (stops) => [{ agency: "rtd", number: null, delayMin: null, stops: stops.map((x) => ({ ...x, tz: "America/Denver" })) }];
-  note(state, r([stop("B", 12, "next", { lateSec: 120 }), stop("C", 22, "future", { lateSec: 120 })]), s, { rtd: un }, t0 + 5 * MIN);
-  note(state, r([stop("C", 25, "next", { lateSec: 300 })]), s, { rtd: un }, t0 + 15 * MIN);
+  const state = {}, s = { rr: ["smart"], tt: true }, un = { ...tt, unnumbered: true };
+  const r = (stops) => [{ agency: "smart", number: null, delayMin: null, stops: stops.map((x) => ({ ...x, tz: "America/Denver" })) }];
+  note(state, r([stop("B", 12, "next", { lateSec: 120 }), stop("C", 22, "future", { lateSec: 120 })]), s, { smart: un }, t0 + 5 * MIN);
+  note(state, r([stop("C", 25, "next", { lateSec: 300 })]), s, { smart: un }, t0 + 15 * MIN);
   const [row, ...rest] = finished(state, 5, t0 + 90 * MIN);
   assert.equal(rest.length, 0);
   assert.deepEqual(row.d, [["B", 2], ["C", 5]]);
@@ -65,5 +65,10 @@ assert.equal(stopsAhead(train([stop("B", 13, "next", { scheduled: iso(10) })], {
 {
   const [b] = stopsAhead(train([stop("B", 10, "next")], { delayMin: 9 }), { ...src, uniform: true }, tt, t0);
   assert.equal((b.at - b.sch) / MIN, 9);
+}
+// Past the timetable's two weeks: only times every version agrees on.
+{
+  const old = { ...tt, start: "2026-12-01", trips: { 7: [[16383, "Line", [["B", 610, 610], ["C", 620, 620]]], [96, "Line", [["B", 610, 610], ["C", 640, 640]]]] } };
+  assert.deepEqual(stopsAhead(train([stop("B", 13, "next"), stop("C", 23)]), src, old, t0).map((s) => [s.code, (s.at - s.sch) / MIN]), [["B", 3]]);
 }
 console.log("recorder: all checks passed");

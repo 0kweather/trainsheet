@@ -10,6 +10,8 @@
 //   - amtraker, recorded stop by stop on its own (worker.js, Delays by stop)
 //   - uta: read through Transitland, whose monthly quota viewers already use
 //   - ktmb and israelrail, whose feeds say where a train is but not how late
+//   - rtd (predicted times with no lateness, and no train numbers to find the
+//     timetabled ones by) and trirail (no stop times, no timetable)
 //   - railroads placed from their timetables, which have no delays to record
 //     (Germany's and Belgium's are known only for a train someone opens)
 export const RECORDED = {
@@ -23,7 +25,6 @@ export const RECORDED = {
   vre: { rr: ["vre"], tt: true },
   go: { rr: ["go"] },
   exo: { rr: ["exo"], tt: true },
-  rtd: { rr: ["rtd"], tt: true },
   sounder: { rr: ["sounder"], tt: true },
   metrolink: { rr: ["metrolink"], tt: true },
   // 511's three share one key's 60 requests an hour, two a read.
@@ -34,7 +35,6 @@ export const RECORDED = {
   sprinter: { rr: ["sprinter"], tt: true },
   atrain: { rr: ["atrain"], tt: true },
   capmetro: { rr: ["capmetro"], tt: true },
-  trirail: { rr: ["trirail"], tt: true },
   southshore: { rr: ["southshore"], tt: true },
   sunrail: { rr: ["sunrail"], tt: true },
   ctrail: { rr: ["ctrail"] },

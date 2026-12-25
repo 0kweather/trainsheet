@@ -281,6 +281,8 @@ def departures_index():
         runs, ends = [], set()
         for n, pats in tt["trips"].items():
             for days, line, stops in pats:
+                if not stops:  # one bad train mustn't fail every railroad's build
+                    continue
                 runs.append([n, line, stops[0][0], stops[-1][0], stops[0][2] if stops[0][2] is not None else stops[0][1], days])
                 ends |= {stops[0][0], stops[-1][0]}
         runs.sort(key=lambda r: r[4])

@@ -725,7 +725,7 @@ async function parseCtrail(board) {
       const idx = torontoDay(day + 43200) - ttStart; // same clock as New York
       const runs = (mask) => idx >= 0 && idx < 14 ? (mask >> idx) & 1 : (mask >> (7 + (((idx - 7) % 7) + 7) % 7)) & 1;
       const [, line, pat] = pats.find((p) => runs(p[0])) || [];
-      // (A holiday's timetable lists trains with no stops: not running.)
+      // (A train whose stops the build didn't know has none.)
       if (!pat?.length || now < day + pat[0][2] * 60 - 3600 || now > day + pat[pat.length - 1][1] * 60 + 4 * 3600) continue;
       // The board's time at New Haven against the timetable's.
       const key = `${day}:${number}`, nh = pat.findIndex(([code]) => code === "NHV");
