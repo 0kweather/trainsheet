@@ -533,6 +533,7 @@ export default {
   "miles ridden": "milles parcourus",
   "leaves in": "part dans",
   "leaves {place} in": "part de {place} dans",
+  "likely back on time": "probablement de nouveau à l’heure",
   "likely on time": "probablement à l’heure",
   "likely {late}": "probablement {late}",
   "likely {time}": "probablement {time}",

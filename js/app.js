@@ -4339,7 +4339,7 @@ function loadHistory(t) {
 // How late an Amtrak, VIA or Brightline train has been at each of its stops
 // over the last eight weeks (the relay's Delays by stop), and from that how
 // late it's likely to be at the stops still ahead: past trips of the same
-// train that were about as late as it is now at the stop it last left, and
+// train that were about as late at its next stop as it's now due to be, and
 // how much later (or less late) they got from there. Before it leaves, how
 // late it usually is.
 const delaysCache = new Map(); // "agency:number" -> { at, data }
@@ -4370,23 +4370,17 @@ function weightedMedian(pairs) {
   for (const [v, w] of list) if ((run += w) >= half) return v;
   return list[list.length - 1]?.[0] ?? null;
 }
-// How late it was at a stop, where it has left it: against its departure at
-// its first stop, its arrival at the rest.
-function delayAt(t, i) {
-  const s = t.stops[i];
-  const [at, sch] = i === 0 ? [s.dep, s.schDep] : [s.arr, s.schArr];
-  const d = at && sch ? Math.round((Date.parse(at) - Date.parse(sch)) / 60000) : null;
-  return Number.isFinite(d) ? d : null;
-}
 // { key -> { min, n } } for the stops still ahead: minutes late, likely, and
 // from how many past trips.
 function likelyDelays(t) {
   const data = t.stops?.length && loadDelays(t.agency, t.number);
   if (!data) return null;
-  const past = t.stops.map((s, i) => (s.status === "past" ? i : -1)).filter((i) => i >= 0);
-  const anchor = past.length ? past[past.length - 1] : null;
-  const now = anchor != null ? delayAt(t, anchor) : null;
-  const before = anchor != null && now != null ? data.stops.get(t.stops[anchor].key) : null;
+  // From the lateness the page shows (its next stop's, or what its GPS
+  // proves), so the two agree. Not its arrival at the stop it last left: a
+  // train in on time and out 7 minutes late was guessed from the on time.
+  const ahead = t.stops.findIndex((s) => s.status !== "past");
+  const now = ahead > 0 && Number.isFinite(t.delayMin) ? t.delayMin : null;
+  const before = now != null ? data.stops.get(t.stops[ahead].key) : null;
   const out = new Map();
   t.stops.forEach((s, j) => {
     if (s.status === "past") return;
@@ -4418,7 +4412,9 @@ function likelyAt(s, min) {
   if (lateText(min).cls === "good" || !Number.isFinite(sched)) return likelyText(min);
   return T("likely {time}", { time: fmtTime(new Date(sched + min * 60000).toISOString(), s.tz) });
 }
-const likelyText = (min) => (lateText(min).cls === "good" ? T("likely on time") : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
+// now: how late it is, where that's said beside it. Late now and on time
+// there reads as a contradiction unless it says the train makes it up.
+const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("likely back on time") : T("likely on time")) : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
 const usualText = (u) => `${lateText(u.median).cls === "good" ? T("Usually on time") : T("Usually {late}", { late: lateText(u.median).text.toLowerCase() })} · ${T("within {n} min on {k} of {m} trips", { n: ON_TIME_MIN, k: u.within, m: u.n })}`;
 // The stop a train's guess is about: the one it's tracked to, else its last.
 const guessStop = (t) => {
@@ -4428,7 +4424,7 @@ const guessStop = (t) => {
 function likelyLine(t) {
   const stop = guessStop(t), guess = stop && likelyDelays(t)?.get(stop.key);
   if (!guess) return "";
-  const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : `${likelyText(guess.min)}`;
+  const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : likelyText(guess.min, t.delayMin);
   return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("from {n} past trips", { n: guess.n }))}`}</p>`;
 }
 
@@ -5801,7 +5797,7 @@ function renderTracked() {
       if (late.text) status = `<span class="status ${late.cls}${t.inferred ? " inferred" : ""}"${t.inferred ? ` title="${INFERRED_TITLE}"` : ""}>${late.text}</span>`;
       const end = endStop(t, rec);
       const likely = end && likelyDelays(t)?.get(end.key);
-      if (likely && !likely.usual) status += `${status ? " · " : ""}<span class="status ${lateText(likely.min).cls}">${esc(likelyText(likely.min))}</span>`;
+      if (likely && !likely.usual) status += `${status ? " · " : ""}<span class="status ${lateText(likely.min).cls}">${esc(likelyText(likely.min, t.delayMin))}</span>`;
       if (Date.now() - t.updated > STALE_MS && !t.estimated) warn = `<span class="stale">${T("Position {ago}", { ago: fmtAgo(t.updated) })}</span>`;
     } else {
       where = rec.stopName ? `${T("to")} ${esc(rec.stopName)}` : esc(rec.route || "");
