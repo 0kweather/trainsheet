@@ -1,0 +1,69 @@
+// Checks the relay's delay recorder (relay/recorder.js) on made-up feeds:
+//   node scripts/test-recorder.mjs
+import assert from "node:assert/strict";
+
+globalThis.window = {};
+globalThis.document = { documentElement: {} };
+const { note, finished, stopsAhead } = await import("../relay/recorder.js");
+const { SOURCES } = await import("../js/sources.js?v=dev");
+const { RECORDED } = await import("../relay/recorder-sources.js");
+
+// The list matches the site's sources.
+for (const [id, r] of Object.entries(RECORDED)) {
+  const s = SOURCES.find((x) => x.id === id);
+  assert(s, `no source ${id}`);
+  assert.deepEqual([...r.rr].sort(), [...s.agencies].sort(), id);
+  assert.notEqual(s.format, "timetable", id);
+}
+
+const MIN = 60000, t0 = Date.parse("2026-12-22T15:00:00Z"); // 10:00 in New York
+const iso = (m) => new Date(t0 + m * MIN).toISOString();
+// Timetable: 10:00 A, 10:10 B, 10:20 C, every day.
+const tt = { start: "2026-12-14", tz: "America/New_York", stops: { A: ["A"], B: ["B"], C: ["C"] }, trips: { 7: [[16383, "Line", [["A", 600, 600], ["B", 610, 610], ["C", 620, 620]]]] } };
+const src = { rr: ["lirr"], tt: true };
+const stop = (code, min, status = "future", more = {}) => ({ key: `lirr:${code}`, tz: "America/New_York", time: iso(min), status, ...more });
+const train = (stops, more = {}) => ({ agency: "lirr", number: "7", delayMin: null, updated: null, stops, ...more });
+
+// Passed stops keep the last word said before the train got there.
+{
+  const state = {};
+  note(state, [train([stop("A", 0, "next"), stop("B", 10), stop("C", 20)])], src, { lirr: tt }, t0 - 2 * MIN);
+  note(state, [train([stop("A", 0, "past"), stop("B", 14, "next"), stop("C", 24)])], src, { lirr: tt }, t0 + 8 * MIN);
+  note(state, [train([stop("C", 26, "next")])], src, { lirr: tt }, t0 + 18 * MIN);
+  assert.deepEqual(finished(state, 5, t0 + 30 * MIN), [], "not over yet");
+  assert.deepEqual(finished(state, 5, t0 + 60 * MIN), [{ rr: "lirr", num: "7", day: "2026-12-22", d: [["A", 0], ["B", 4], ["C", 6]] }]);
+  assert.deepEqual(state, {});
+}
+// A feed gone quiet: a stop last heard of 28 minutes ahead is a forecast.
+{
+  const state = {};
+  note(state, [train([stop("A", 0, "next"), stop("B", 13), stop("C", 26)])], src, { lirr: tt }, t0 - 2 * MIN);
+  assert.deepEqual(finished(state, 5, t0 + 90 * MIN)[0].d, [["A", 0]]);
+}
+// Placed from its timetable, with no news of it: nothing to record.
+assert.deepEqual(stopsAhead(train([stop("B", 10, "next", { scheduled: iso(10) })]), src, tt, t0), []);
+// The same with a delay is one.
+assert.equal(stopsAhead(train([stop("B", 13, "next", { scheduled: iso(10) })], { delayMin: 3 }), src, tt, t0).length, 1);
+// A stale position says nothing.
+{
+  const state = {};
+  assert.equal(note(state, [train([stop("B", 10, "next")], { updated: t0 - 30 * MIN })], src, { lirr: tt }, t0), 0);
+}
+// No number: kept by its last stop's timetabled time, however late it is and
+// whatever stops are left; the lateness is the feed's own.
+{
+  const state = {}, s = { rr: ["rtd"], tt: true }, un = { ...tt, unnumbered: true };
+  const r = (stops) => [{ agency: "rtd", number: null, delayMin: null, stops: stops.map((x) => ({ ...x, tz: "America/Denver" })) }];
+  note(state, r([stop("B", 12, "next", { lateSec: 120 }), stop("C", 22, "future", { lateSec: 120 })]), s, { rtd: un }, t0 + 5 * MIN);
+  note(state, r([stop("C", 25, "next", { lateSec: 300 })]), s, { rtd: un }, t0 + 15 * MIN);
+  const [row, ...rest] = finished(state, 5, t0 + 90 * MIN);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(row.d, [["B", 2], ["C", 5]]);
+  assert.match(row.num, /^C@\d{4}$/);
+}
+// NJ Transit's GPS delay outweighs stop times read some minutes ago.
+{
+  const [b] = stopsAhead(train([stop("B", 10, "next")], { delayMin: 9 }), { ...src, uniform: true }, tt, t0);
+  assert.equal((b.at - b.sch) / MIN, 9);
+}
+console.log("recorder: all checks passed");
