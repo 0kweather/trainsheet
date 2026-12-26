@@ -343,8 +343,13 @@ html, body {
 .train-hero .hero-title { margin-top: 0; gap: 9px; }
 .train-hero h2, .station-title h2 { font-size: var(--fs-title); overflow-wrap: anywhere; }
 .train-hero .plate > span { font-size: var(--fs-title); padding: 1px 6px 2px; }
-.train-hero .od { margin-top: 6px; font-size: var(--fs-base); overflow-wrap: anywhere; }
-.train-hero .consist { margin-top: 4px; }
+.train-hero .od { margin: 0; font-size: var(--fs-base); overflow-wrap: anywhere; }
+/* The route, and at the line's other end whose train it is; under the
+ * route when the two don't fit on a line. */
+.hero-route { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 14px; margin-top: 6px; }
+.hero-route .agency-name { position: relative; text-align: left; }
+.hero-route .agency-name::after { content: ""; position: absolute; inset: -8px -6px; }
+.train-hero .consist { margin-top: 6px; }
 .train-hero .consist-strip { padding-bottom: 0; }
 .station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 3px; }
 .station-facts { margin: 0; color: var(--muted); }
@@ -354,6 +359,10 @@ html, body {
 @media (max-width: 720px) {
   .panel:has(#view-train:not([hidden]) :is(.train-hero, .station-hero)):not(.collapsed, .expanded) {
     height: max(46vh, min(64vh, calc(396px + var(--tracked-h, 0px) + env(safe-area-inset-bottom, 0px))));
+  }
+  /* A train's: down to its card's Track. */
+  .panel:has(#view-train:not([hidden]) .train-hero):not(.collapsed, .expanded) {
+    height: max(46vh, min(64vh, calc(478px + var(--tracked-h, 0px) + env(safe-area-inset-bottom, 0px))));
   }
   .detail-top { padding-block: 1px 0; }
   #train-detail { padding-top: 8px; mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 12px), transparent); }
@@ -412,7 +421,7 @@ html, body {
 .tb-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--c); transition: width var(--t-slow) ease; }
 /* Ride location: under a ride's line, a small capsule, "Use my location";
    once on, "Location on" in the accent color, its × to stop. The same toggle
-   sits beside Tracking on the train's page (.hero-actions' capsules). */
+   sits beside Tracking on the train's page (its card's last rows). */
 .tb-loc {
   align-self: flex-start; margin-top: 4px; padding: 3px 9px; border: 0; border-radius: 999px;
   background: var(--fill); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1.3; white-space: nowrap;
@@ -639,25 +648,36 @@ kbd {
 .chips li > span { overflow: hidden; color: var(--text); font-weight: 500; }
 .amenity svg { color: var(--accent); flex: none; }
 
-/* ---------- Next stop and live status ---------- */
+/* ---------- A train's card ----------
+ * The next stop, the end of the ride, and Track, as rows of one card. A
+ * place and how late the train is there on the left; when, on the right. */
 .facts { display: block; }
-
-.ft {
-  display: grid; gap: 4px; padding: 10px 13px; border-radius: var(--r-card); background: var(--group);
-  font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere;
+.ft { overflow: hidden; border-radius: var(--r-card); background: var(--group); font-variant-numeric: tabular-nums; line-height: 1.2; }
+.ft-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 12px; padding: 11px 14px; font-size: var(--fs-sm); color: var(--muted); }
+.ft-row > * { min-width: 0; overflow-wrap: break-word; }
+.ft-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; }
+.ft-row + *, .ft-act > * + * { box-shadow: inset 0 0.5px 0 var(--line); }
+.ft-label, .ft-st { font-weight: 600; }
+.ft-name { color: var(--text); font-size: var(--fs-lg); letter-spacing: -0.02em; }
+.ft-eta { color: var(--text); font: 700 var(--fs-lg)/1.15 var(--font-rounded); text-align: right; white-space: nowrap; }
+.ft-end :is(.ft-name, .ft-eta) { font-size: var(--fs-body); font-weight: 600; }
+.ft-time { text-align: right; white-space: nowrap; }
+.ft-time s { margin-left: 4px; opacity: 0.8; }
+.ft-st.good { color: var(--good); }
+.ft-st.warn { color: var(--warn); }
+.ft-st.bad { color: var(--bad); }
+.ft-st.inferred { text-decoration: underline dotted; text-underline-offset: 2px; }
+.ft-gps { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ft-gps svg { color: var(--good); flex: none; }
+.ft-act > .btn {
+  display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 42px; padding: 8px 14px;
+  border: 0; border-radius: 0; background: none; color: var(--accent); font-size: var(--fs-base); font-weight: 600; line-height: 1.2;
+  white-space: normal; overflow-wrap: anywhere;
 }
-.ft-head, .ft-main, .ft-sub { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
-.ft-head, .ft-sub { flex-wrap: wrap; color: var(--muted); font-size: var(--fs-sm); }
-.ft-head { font-weight: 600; }
-.ft-head:empty { display: none; }
-.ft-main { font-size: var(--fs-lg); letter-spacing: -0.02em; line-height: 1.15; }
-.ft-eta { font: 700 var(--fs-lg)/1.15 var(--font-rounded); white-space: nowrap; }
-.ft-sub s { margin-left: 4px; }
-.ft-speed { white-space: nowrap; }
-.ft-note { display: flex; align-items: center; gap: 5px; margin: 2px 0 0; font-size: var(--fs-xs); color: var(--muted); }
-.ft-note svg { color: var(--good); flex: none; }
-.ft-gps { display: inline-flex; align-items: center; gap: 6px; }
-.ft-gps svg { width: 15px; height: 15px; color: var(--good); flex: none; }
+.ft-act > .btn:hover { background: var(--hover); }
+.ft-act > .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--r-card); }
+.ft-act > .tracking-btn { color: var(--good); }
+.ft-note { margin: 8px 14px 0; font-size: var(--fs-xs); color: var(--muted); }
 
 /* ---------- At the station ---------- */
 
@@ -708,6 +728,8 @@ kbd {
 /* The page scrolls as one flex column: sections keep their full height
  * rather than being squeezed to fit the panel (the crowding strip, whose
  * overflow is hidden, would otherwise shrink until its text is cut off). */
+/* The card's own edge is the line under it. */
+#train-detail > .facts + * { border-top: none; padding-top: 6px; }
 #train-detail > * { flex-shrink: 0; }
 .crowd { overflow: hidden; }
 .crowd-cars { min-width: 0; }
@@ -774,19 +796,7 @@ kbd {
  * Manassas"), opening a sheet over the train's page: "Where are you
  * getting off?", the stops ahead, one chosen, and Start tracking. */
 .track-btn, .tracking-btn { display: inline-flex; align-items: center; gap: 6px; }
-.hero-actions { margin-top: 6px; }
-.hero-actions > .btn {
-  display: inline-flex; align-items: center; min-height: 34px; padding: 6px 14px; max-width: 100%;
-  font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; white-space: normal; overflow-wrap: anywhere;
-}
-.ft-source { flex: 1 1 125px; overflow-wrap: anywhere; line-height: 1.2; }
-.ft-source .agency-name { position: relative; font-size: var(--fs-sm); font-weight: 600; }
-.ft-source .agency-name::after { content: ""; position: absolute; inset: -5px 0 -20px; }
 .tracking-btn { color: var(--good); }
-.ft-head > .pill { background: none; padding: 0; font: inherit; }
-:root:not([data-colorblind]) .ft-head .pill:is(.good, .warn, .bad)::before {
-  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px;
-}
 .track-sheet { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; border-radius: inherit; overflow: hidden; }
 /* Closed, it must take no room at all: it sits over the whole panel. */
 .track-sheet[hidden] { display: none; }
@@ -1032,14 +1042,14 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .ts-actions .btn:disabled { opacity: 0.5; cursor: default; }
 
 
-/* Likely delays: on the live card, under each stop ahead, and on the next trip. */
-.likely-note { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.likely-note .likely, .nt-usual { font-weight: 600; }
-.likely.good, .nt-usual.good { color: var(--good); }
-.likely.warn, .nt-usual.warn { color: var(--warn); }
-.likely.bad, .nt-usual.bad { color: var(--bad); }
-.stops small.likely { display: block; font-size: var(--fs-xs); font-weight: 500; line-height: 1.2; }
-.stops small.likely.good { color: var(--muted); }
+/* Likely delays: what they go by, under the stops, and on the next trip. */
+.likely-note { margin: 8px 14px 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--muted); }
+.nt-usual { font-weight: 600; }
+.nt-usual.good { color: var(--good); }
+.nt-usual.warn { color: var(--warn); }
+.nt-usual.bad { color: var(--bad); }
+.stops:not(.line-stops) li:not(.fold) { padding-block: 8px; }
+.stops li.past .time { color: var(--faint); }
 .nt-usual { font-size: var(--fs-sm); }
 
 /* Plan a trip: from, to and the day, then the trains between them. */
@@ -1093,8 +1103,8 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
   /* Under a finger, everything tappable answers over at least 44 points:
      small buttons keep their size and take the touches around them, and
      rows in a list are 44 tall. */
-  :is(.icon-btn:not(.sm), .back, .hero-actions > .btn, .notices-toggle, .tc-x, .filter, .link-btn, .search-cancel, .menu-done) { position: relative; }
-  :is(.icon-btn:not(.sm), .back, .hero-actions > .btn, .notices-toggle, .tc-x, .link-btn, .search-cancel, .menu-done)::after {
+  :is(.icon-btn:not(.sm), .back, .notices-toggle, .tc-x, .filter, .link-btn, .search-cancel, .menu-done) { position: relative; }
+  :is(.icon-btn:not(.sm), .back, .notices-toggle, .tc-x, .link-btn, .search-cancel, .menu-done)::after {
     content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
   }
   .filter { height: 34px; }

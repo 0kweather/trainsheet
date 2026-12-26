@@ -757,7 +757,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero .od .arrow { color: var(--faint); margin: 0 var(--s1); }
 
 /* Railroad and tracking controls below the next stop. */
-.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
 
 /* Number plate: the train's number on a white sign, railroad color on top. */
 .plate {
