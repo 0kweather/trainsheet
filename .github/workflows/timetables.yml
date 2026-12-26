@@ -73,11 +73,21 @@ jobs:
             exit 0
           fi
           git commit -m "Timetables refreshed for the next two weeks ($(date -u +%F))"
-          # The build takes hours: whatever was pushed meanwhile goes under it.
+          # The build takes hours: whatever was pushed meanwhile goes under it, and
+          # where both changed the same lines, what was pushed stays till next week.
           for try in 1 2 3; do
-            git pull --rebase origin main && git push && break
+            git pull --rebase -X ours origin main && git push && break
             if [ "$try" = 3 ]; then exit 1; fi
             sleep 10
           done
           # A push from a workflow doesn't start other workflows, so start the deploy.
           gh workflow run pages.yml --ref main
+
+      - name: Keep the files if they couldn't be committed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timetables
+          path: |
+            data
+            js/railroads/index.js
