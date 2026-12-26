@@ -576,13 +576,12 @@ a { color: var(--accent); }
 .deps-head .section-title { margin: 0; }
 .segmented.sm { margin: 0; padding: 2px; }
 .segmented.sm button { padding: 3px var(--s3); font-size: var(--fs-xs); }
-.dep .what .sub .track { color: var(--text); font-weight: 600; }
 
 .deps { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
 
 .dep {
   display: grid;
-  grid-template-columns: 64px auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s3);
   width: 100%;
@@ -604,8 +603,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .dep .when strong { font-size: var(--fs-md); font-weight: 700; }
 .dep .when span { font-size: var(--fs-xs); color: var(--muted); }
 .dep .what { display: flex; flex-direction: column; min-width: 0; }
-.dep .what .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dep .what .sub { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep .what .title { font-weight: 600; overflow-wrap: anywhere; }
 .deps .empty { padding: var(--s3) var(--s2); }
 
 /* ---------- Detail ---------- */
@@ -758,7 +756,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero .od { margin: var(--s2) 0 0; font-size: var(--fs-md); }
 .hero .od .arrow { color: var(--faint); margin: 0 var(--s1); }
 
-/* Status and the Track button share one line. */
+/* Railroad and tracking controls below the next stop. */
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
 
 /* Number plate: the train's number on a white sign, railroad color on top. */
@@ -1049,9 +1047,9 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .ov-pin:hover { border-color: var(--accent); }
 .ov-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ov-name { font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-count { display: flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--muted); line-height: 1.3; white-space: nowrap; }
-.ov-live { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex: none; }
-.ov-live.on { background: var(--good); }
+.ov-count { font-size: var(--fs-xs); color: var(--muted); line-height: 1.3; }
+.ov-live { font-size: var(--fs-2xs); font-weight: 600; color: var(--good); line-height: 1.2; }
+.ov-pin:not(.compact) { min-width: max-content; grid-template-columns: minmax(0, 1fr); }
 .ov-stripe { display: flex; gap: 1px; height: 5px; margin-top: 3px; border-radius: var(--r-xs); overflow: hidden; }
 .ov-stripe span { min-width: 2px; }
 /* Where a full pin won't fit: its name and stripe only. */
@@ -1065,7 +1063,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .ov-pin.sm .ov-name { font-size: var(--fs-xs); }
 .ov-pin.compact { width: auto; max-width: 108px; padding: 4px 7px 5px; }
 .ov-pin.compact .ov-name { font-size: var(--fs-xs); }
-.ov-pin.compact .ov-count { display: none; }
+.ov-pin.compact :is(.ov-count, .ov-live) { display: none; }
 .ov-pin.compact .ov-stripe { margin-top: 1px; height: 4px; }
 
 /* A country's page in the panel (app.js countryPageHtml), built as a
