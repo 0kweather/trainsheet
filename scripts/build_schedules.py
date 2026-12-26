@@ -326,6 +326,12 @@ for agency, (url, keep, line_name, number_of, *station_by) in FEEDS.items():
         continue
     out = build(agency, url, keep, line_name, number_of, {r[0]: r for r in all_stations[agency]}, *station_by)
     path = DATA / "schedules" / f"{agency}.json"
+    # A feed whose dates ran out (Europe's timetables change in mid-December,
+    # some under a new address) has no trains in the two weeks: keep the last
+    # timetable rather than empty it, and say so.
+    if not out["trips"] and path.exists() and json.loads(path.read_text())["trips"]:
+        print(f"::warning::{agency}: no trains in the next two weeks, its feed may have expired; keeping the last timetable")
+        continue
     path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"{agency}: {len(out['stops'])} stops, {len(out['trips'])} train numbers ({path.stat().st_size // 1024} KB)")
 
