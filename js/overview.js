@@ -1,7 +1,7 @@
 // The overview: zoomed out, the map loads no country's track, stations or
 // feeds (all of Europe's at once froze the page for seconds) and shows a pin
 // per country instead: its name, the trains its railroads run this hour, a
-// dot when any of them is tracked live, and a stripe of its railroads in
+// label when any of them is tracked live, and a stripe of its railroads in
 // their colors, sized by their trains. A pin picks its country (app.js loads
 // that one alone and opens its page). While a country is picked, the
 // countries around it show as named dots, at their pins or (just off
@@ -120,13 +120,17 @@ export function overview(opts) {
     if (!parts.length) for (const id of all) parts.push([agencies[id]?.color || OTHERS, 1, agencies[id]?.short || id]);
     const name = opts.name(country);
     const live = opts.live(country);
-    const count = rr.length ? T("{n} running", { n: total.toLocaleString(opts.lang) }) : opts.railroadCount(all.length);
+    // Counts are timetable totals for this hour. Live coverage is a
+    // separate capability, even where only some operators report.
+    const count = rr.length ? T("{n} scheduled", { n: total.toLocaleString(opts.lang) }) : opts.railroadCount(all.length);
+    const coverage = live ? T("Live feeds available") : "";
     const names = all.map((id) => agencies[id]?.short || id).join(", ");
     return {
       full: `<span class="ov-name">${esc(name)}</span>
-        <span class="ov-count"><span class="ov-live${live ? " on" : ""}"></span>${esc(count)}</span>
+        <span class="ov-count">${esc(count)}</span>
+        ${live ? `<span class="ov-live">${esc(coverage)}</span>` : ""}
         <span class="ov-stripe">${parts.map(([c, n, label]) => `<span style="flex:${n};background:${c}" title="${esc(label)}"></span>`).join("")}</span>`,
-      label: `${name}: ${count}. ${names}`,
+      label: [name, count, coverage, names].filter(Boolean).join(". "),
       title: T("Show {country} on the map", { country: name }),
     };
   }
@@ -154,7 +158,7 @@ export function overview(opts) {
     setInterval(() => shown && refresh(), 5 * 60 * 1000);
   }
 
-  // The pins' counts and live dots, again (the hour has turned, the relay answered).
+  // Update counts and live coverage when the hour turns or the relay answers.
   function refresh() {
     if (!data) return;
     // Three sizes by how many trains a country runs in a week, against the
@@ -210,7 +214,7 @@ export function overview(opts) {
   // The map's own buttons (zoom, scale, credits) as [x, y, w, h] in el's frame.
   function controls(el) {
     const box = el.getBoundingClientRect();
-    return [...map.getContainer().querySelectorAll(".maplibregl-ctrl")].map((c) => {
+    return [...map.getContainer().querySelectorAll(".maplibregl-ctrl"), document.getElementById("map-search")].filter(Boolean).map((c) => {
       const r = c.getBoundingClientRect();
       return [r.left - box.left, r.top - box.top, r.width, r.height];
     }).filter((r) => r[2] && r[3]);

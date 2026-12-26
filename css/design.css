@@ -49,13 +49,13 @@
   --group: #ffffff;                       /* an inset grouped list's card */
   --fill: rgba(118, 118, 128, 0.12);       /* search fields, segmented controls */
   --text: #000000;
-  --muted: rgba(60, 60, 67, 0.62);
+  --muted: #565d69;
   --faint: rgba(60, 60, 67, 0.32);
   --line: rgba(60, 60, 67, 0.16);
   --hover: rgba(120, 120, 128, 0.1);
   --accent: #007aff;
-  --good: #248a3d;
-  --warn: #c45c00;
+  --good: #147639;
+  --warn: #a84b00;
   --bad: #d70015;
   --switch-on: #34c759;
   --shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 12px 40px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
@@ -69,7 +69,7 @@
   --group: #1c1c1e;
   --fill: rgba(118, 118, 128, 0.24);
   --text: #ffffff;
-  --muted: rgba(235, 235, 245, 0.6);
+  --muted: #b6bbc4;
   --faint: rgba(235, 235, 245, 0.3);
   --line: rgba(255, 255, 255, 0.11);
   --hover: rgba(120, 120, 128, 0.2);
@@ -271,19 +271,22 @@ html, body {
 .served-by .sb-row { margin: 0 -8px; }
 .sb-lines { margin-left: 22px; }
 .stops-scroll { padding: 6px 14px; }
-.dep { border-radius: 0; padding: 10px 12px; }
-/* Departure rows: plate, where it's going, the track as a platform sign,
- * and a countdown in rounded numerals with the clock time under it. */
-.dep { grid-template-columns: auto minmax(0, 1fr) auto minmax(52px, auto); gap: 10px; }
-.dep .what .sub .status-t { font-weight: 600; }
+/* The countdown has its own column. Only the secondary line name
+ * yields space when there is a track or a long delay to show. */
+.dep { border-radius: 0; padding: 9px 12px; column-gap: 8px; }
+.dep .what { gap: 5px; line-height: 1.2; }
+.dep .title { font-size: var(--fs-md); letter-spacing: -0.02em; }
+.dep-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; color: var(--muted); font-size: var(--fs-xs); }
+.dep-meta .status-t { font-weight: 600; }
+.dep-line { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dep .status-t.good { color: var(--good); }
 .dep .status-t.warn { color: var(--warn); }
 .dep .status-t.bad { color: var(--bad); }
 .dep .status-t.inferred { text-decoration: underline dotted; text-underline-offset: 2px; }
 .trk {
-  min-width: 26px; height: 26px; padding: 0 5px; border-radius: var(--r-sm); box-sizing: border-box;
+  min-height: 21px; padding: 2px 6px; border-radius: var(--r-xs); box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center;
-  background: #121417; color: #fff; font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0;
+  background: #121417; color: #fff; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0;
 }
 :root[data-theme="dark"] .trk { background: #f2f2f7; color: #121417; }
 /* A usual track, not yet posted: the same sign, dashed and empty. */
@@ -333,7 +336,33 @@ html, body {
 }
 .hero .agency-name { font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0; }
 .hero .od { font-size: var(--fs-body); letter-spacing: -0.02em; }
-.station-facts { color: var(--muted); }
+/* Only the ink changes. Plates, swatches and the map retain their livery. */
+.agency-name { color: color-mix(in srgb, var(--agency, var(--muted)) 62%, var(--text)); }
+:root[data-theme="dark"] .agency-name { color: color-mix(in srgb, var(--agency, var(--muted)) 44%, var(--text)); }
+.train-hero, .station-hero { padding-block: 0 6px; }
+.train-hero .hero-title { margin-top: 0; gap: 9px; }
+.train-hero h2, .station-title h2 { font-size: var(--fs-title); overflow-wrap: anywhere; }
+.train-hero .plate > span { font-size: var(--fs-title); padding: 1px 6px 2px; }
+.train-hero .od { margin-top: 6px; font-size: var(--fs-base); overflow-wrap: anywhere; }
+.train-hero .consist { margin-top: 4px; }
+.train-hero .consist-strip { padding-bottom: 0; }
+.station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 3px; }
+.station-facts { margin: 0; color: var(--muted); }
+#station-view { flex: 1; margin: 0; order: -1; }
+#station-view button { font-weight: 600; min-height: 32px; }
+#train-detail > .train-hero + .facts, #train-detail > .station-hero + .station-board { padding-top: 3px; border-top: none; }
+@media (max-width: 720px) {
+  .panel:has(#view-train:not([hidden]) :is(.train-hero, .station-hero)):not(.collapsed, .expanded) {
+    height: max(46vh, min(64vh, calc(396px + var(--tracked-h, 0px) + env(safe-area-inset-bottom, 0px))));
+  }
+  .detail-top { padding-block: 1px 0; }
+  #train-detail { padding-top: 8px; mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 12px), transparent); }
+}
+@media (max-width: 360px) {
+  .train-hero h2 { font-size: var(--fs-lg); }
+  .train-hero .od, .dep .title { font-size: var(--fs-base); }
+  .dep { padding-inline: 9px; }
+}
 
 /* Big rounded numbers, like widgets. */
 .rr-stats { gap: 10px; margin-top: 16px; }
@@ -610,27 +639,22 @@ kbd {
 .chips li > span { overflow: hidden; color: var(--text); font-weight: 500; }
 .amenity svg { color: var(--accent); flex: none; }
 
-/* ---------- A train's facts as widget tiles ---------- */
-
-.ft { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border-radius: var(--r-card); background: var(--group); }
-.ft-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.ft-label { font-size: var(--fs-2xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
-.ft-value { font-family: var(--font-rounded); font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ft-value small { margin-left: 3px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
-.ft-value .ft-name { font-family: var(--font); font-size: var(--fs-body); font-weight: 600; letter-spacing: -0.01em; }
-.ft-value .inferred { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-thickness: 1.5px; cursor: help; }
-.ft-sub { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The live card: the next stop and the speed as two tiles (the next stop
- * takes the whole width when there's no speed); a note under them says
- * where the position comes from. */
+/* ---------- Next stop and live status ---------- */
 .facts { display: block; }
-.ft-tiles { display: flex; gap: 8px; }
-.ft-tiles .ft { flex-direction: column; align-items: stretch; gap: 1px; padding: 10px 13px; }
-.ft-next { flex: 1 1 auto; min-width: 0; }
-.ft-speed { flex: 0 0 34%; min-width: 0; }
-.ft-speed:only-child { flex: 1 1 auto; }
-.ft-speed .ft-value { margin-top: 1px; }
-.ft-note { display: flex; align-items: center; gap: 5px; margin: 8px 0 0; font-size: var(--fs-xs); color: var(--muted); }
+
+.ft {
+  display: grid; gap: 4px; padding: 10px 13px; border-radius: var(--r-card); background: var(--group);
+  font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere;
+}
+.ft-head, .ft-main, .ft-sub { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+.ft-head, .ft-sub { flex-wrap: wrap; color: var(--muted); font-size: var(--fs-sm); }
+.ft-head { font-weight: 600; }
+.ft-head:empty { display: none; }
+.ft-main { font-size: var(--fs-lg); letter-spacing: -0.02em; line-height: 1.15; }
+.ft-eta { font: 700 var(--fs-lg)/1.15 var(--font-rounded); white-space: nowrap; }
+.ft-sub s { margin-left: 4px; }
+.ft-speed { white-space: nowrap; }
+.ft-note { display: flex; align-items: center; gap: 5px; margin: 2px 0 0; font-size: var(--fs-xs); color: var(--muted); }
 .ft-note svg { color: var(--good); flex: none; }
 .ft-gps { display: inline-flex; align-items: center; gap: 6px; }
 .ft-gps svg { width: 15px; height: 15px; color: var(--good); flex: none; }
@@ -750,18 +774,18 @@ kbd {
  * Manassas"), opening a sheet over the train's page: "Where are you
  * getting off?", the stops ahead, one chosen, and Start tracking. */
 .track-btn, .tracking-btn { display: inline-flex; align-items: center; gap: 6px; }
-/* The status and the Track button side by side: one height, one type size. */
-.hero-actions > :is(.pill, .btn) {
-  display: inline-flex; align-items: center; height: 32px; box-sizing: border-box;
-  padding: 0 14px; font-size: var(--fs-sm); font-weight: 600; line-height: 1; white-space: nowrap;
+.hero-actions { margin-top: 6px; }
+.hero-actions > .btn {
+  display: inline-flex; align-items: center; min-height: 34px; padding: 6px 14px; max-width: 100%;
+  font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; white-space: normal; overflow-wrap: anywhere;
 }
+.ft-source { flex: 1 1 125px; overflow-wrap: anywhere; line-height: 1.2; }
+.ft-source .agency-name { position: relative; font-size: var(--fs-sm); font-weight: 600; }
+.ft-source .agency-name::after { content: ""; position: absolute; inset: -5px 0 -20px; }
 .tracking-btn { color: var(--good); }
-/* The status says something and Track does something: two capsules of one
-   height side by side read as two buttons. The status is words in its color
-   after a dot; only the button has a capsule. */
-.hero-actions > .pill { padding: 0 6px 0 0; background: none; font-size: var(--fs-md); } /* its words on the page's margin, like the lines above it */
-:root:not([data-colorblind]) .hero-actions > .pill:is(.good, .warn, .bad)::before {
-  content: ""; flex: none; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor;
+.ft-head > .pill { background: none; padding: 0; font: inherit; }
+:root:not([data-colorblind]) .ft-head .pill:is(.good, .warn, .bad)::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px;
 }
 .track-sheet { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; border-radius: inherit; overflow: hidden; }
 /* Closed, it must take no room at all: it sits over the whole panel. */
@@ -1293,10 +1317,17 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .route-days + .sk-row { border-radius: var(--r-card) var(--r-card) 0 0; }
 .acct-menu { overflow: hidden; border-radius: var(--r-card); }
 /* Search's trains: plates in a column of one width; each line one line. */
-.results .result > .plate.sm { min-width: 58px; }
-.results .result-row .result > span:nth-child(2) { min-width: 0; }
+.results .result > .plate.sm { min-width: 58px; max-width: 68px; }
+.results .plate.sm > span { white-space: normal; overflow-wrap: anywhere; }
+.results .plate.sm.long > span { font-size: var(--fs-base); padding-inline: 3px; }
+/* Stack status under the number so a long train identifier can never
+ * squeeze the destination out of the row on a narrow screen. */
+.results .result-row .result { grid-template-columns: 68px minmax(0, 1fr); gap: 4px 10px; padding: 9px 10px; }
+.results .result-row .result .plate { justify-self: center; }
+.results .result-row .result > span:nth-child(2) { min-width: 0; grid-area: 1 / 2 / 3; }
+.results .result-row .status { text-align: center; white-space: normal; overflow-wrap: anywhere; }
 .results .result-row .result .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.results .result-row .result .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .result-row .result .title { display: block; overflow-wrap: anywhere; }
 .results .result-row .result br { display: none; }
 
 /* ---------- The rider's monogram ----------
@@ -1335,6 +1366,21 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .mp-text span { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-text span:empty { display: none; }
 .mp-go { color: var(--faint); font-size: var(--fs-lg); line-height: 1; }
+
+/* Search stays in reach while Browse is tucked away. The button focuses
+ * the same field and uses the same results as the keyboard shortcut. */
+#map-search { display: none; }
+@media (min-width: 721px) {
+  body.has-tabs.panel-away #map-search {
+    position: fixed; top: 12px; left: 86px; z-index: 2; width: 340px; height: 48px;
+    display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: var(--r-card);
+    background: var(--panel); color: var(--muted); font-size: var(--fs-md); letter-spacing: -0.015em;
+    border: 0.5px solid var(--glass-edge); box-shadow: var(--shadow);
+    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  }
+  #map-search kbd { margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-xs); font: inherit; font-size: var(--fs-sm); }
+  #map-search:hover span { color: var(--text); }
+}
 
 /* ---------- The panel put away (computers) ----------
  * The page you're on chosen again, or a tap on the map itself, slides the
@@ -1447,11 +1493,11 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
  * plate column and every row's words start on one line. Each row sized its
  * own before: under a five-digit train, a three-digit one's destination
  * began 20px further left. */
-.deps { grid-template-columns: auto minmax(0, 1fr) auto minmax(52px, auto); column-gap: 10px; }
+.deps { grid-template-columns: minmax(0, 1fr) minmax(56px, auto); gap: 0 8px; }
 .rr-trains { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
 .deps > *, .rr-trains > * { grid-column: 1 / -1; }
 .deps > .dep, .rr-trains > .result { grid-template-columns: subgrid; }
-.deps > .dep > .plate, .rr-trains > .result > .plate { justify-self: start; }
+.rr-trains > .result > .plate { justify-self: start; }
 
 /* ---------- Search results: one line for every kind ----------
  * A railroad's square, a station's ring and a line's bar sit in a column as
