@@ -3361,38 +3361,35 @@ function statusSpan(t, kind) {
   return `<span class="${kind} ${st.cls}${inferred ? " inferred" : ""}"${inferred ? ` title="${INFERRED_TITLE}"` : ""}>${esc(st.text)}</span>`;
 }
 
-// Keep the countdown and the published arrival together. The status is
-// for the train, while the struck-through time refers to this stop alone.
+// How the whole train is doing, and Track, on one line under its cars.
+function trainActions(t) {
+  return `<div class="hero-actions">${statusSpan(t, "pill")}${trackButton(t)}</div>`;
+}
+
+// The next stop's card holds that stop alone: how soon and where, and its
+// time with the timetable's struck through under it when late. Where the
+// train was last seen, and its speed, are a quiet line below.
 function trainFacts(t) {
-  const a = AGENCIES[t.agency];
   const next = t.stops?.find((s) => s.status === "next") || t.stops?.find((s) => s.status === "future");
   const nextName = next?.name || t.nextStop;
   const at = next && Date.parse(next.time);
   const eta = at ? fmtIn(at) : "";
   const late = at && Math.round((at - Date.parse(next.scheduled)) / 60000) >= LATE_MIN;
   const scheduled = late ? fmtTime(next.scheduled, next.tz) : "";
-  const status = statusSpan(t, "pill");
-  let speed = "";
-  if (t.speedMph != null && !t.estimated) {
-    const km = unitsOf(t.agency) === "km", v = Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph);
-    speed = `<span class="ft-speed">${nextName ? "" : T("Speed") + " "}${v} ${km ? "km/h" : T("mph")}</span>`;
-  }
-  const summary = nextName || status || speed ? `<div class="ft">
-      <div class="ft-head">${nextName ? `<span>${T("Next stop")}</span>` : ""}${status}</div>
-      ${nextName ? `<div class="ft-main"><strong>${esc(nextName)}</strong>${eta ? `<span class="ft-eta">${esc(eta === T("now") ? T("Now") : eta)}</span>` : ""}</div>` : ""}
-      ${at || speed ? `<div class="ft-sub"><span>${at ? esc(fmtTime(next.time, next.tz)) : ""}${late ? ` <s aria-label="${esc(T("scheduled {time}", { time: scheduled }))}">${esc(scheduled)}</s>` : ""}</span>${speed}</div>` : ""}
+  const soon = !eta ? "" : eta === T("now") ? T("Arriving now") : T("in {time}", { time: eta });
+  const card = nextName ? `<div class="ft">
+      <div class="ft-stop"><span class="ft-label">${esc([T("Next stop"), soon].filter(Boolean).join(" · "))}</span><strong>${esc(nextName)}</strong></div>
+      ${at ? `<div class="ft-when"><strong${late ? ` class="late"` : ""}>${esc(fmtTime(next.time, next.tz))}</strong>${late ? `<s aria-label="${esc(T("scheduled {time}", { time: scheduled }))}">${esc(scheduled)}</s>` : ""}</div>` : ""}
     </div>` : "";
-  const note = t.estimated ? `${T("Estimated from predicted times")} · ${fmtAgo(t.updated)}` : `${T("GPS")} · ${fmtAgo(t.updated)}`;
+  const note = [`${t.estimated ? T("Estimated from predicted times") : T("GPS")} · ${fmtAgo(t.updated)}`];
+  if (t.speedMph != null && !t.estimated) {
+    const km = unitsOf(t.agency) === "km";
+    note.push(`${Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph)} ${km ? "km/h" : T("mph")}`);
+  }
   // A railroad's own last report of it (a detail source's).
-  const seen = t.reported ? ` · ${T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) })}` : "";
-  return `<div class="facts">${summary}
-    <div class="hero-actions">
-      <div class="ft-source">
-        <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>
-        <p class="ft-note">${t.estimated ? "" : SIGNAL_ICON}${esc(note + seen)}</p>
-      </div>
-      ${trackButton(t)}
-    </div>
+  if (t.reported) note.push(T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }));
+  return `<div class="facts">${card}
+    <p class="ft-note">${t.estimated ? "" : SIGNAL_ICON}<span>${esc(note.join(" · "))}</span></p>
     ${likelyLine(t)}</div>`;
 }
 
@@ -4228,18 +4225,19 @@ function renderDetail() {
         // beside it, smaller and struck through.
         const lateMin = s.scheduled && s.time ? Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) : 0;
         const time = lateMin >= LATE_MIN
-          ? `<span class="late">${fmtTime(s.time, s.tz)}</span><s class="was" aria-label="${esc(T("scheduled {time}", { time: fmtTime(s.scheduled, s.tz) }))}">${fmtTime(s.scheduled, s.tz)}</s>`
+          ? `<s class="was" aria-label="${esc(T("scheduled {time}", { time: fmtTime(s.scheduled, s.tz) }))}">${fmtTime(s.scheduled, s.tz)}</s><span class="late">${fmtTime(s.time, s.tz)}</span>`
           : fmtTime(s.time, s.tz);
         // Each stop opens its station's page ("back" returns to this train).
         const sid = s.key && state.stationOfKey?.get(s.key);
         const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
         // Under its name, when Trainsheet's own guess from the train's past
-        // trips differs from the railroad's time at the right: the time it
+        // trips is five minutes or more off the railroad's time at the
+        // right (nearer, it only said that time twice): the time it
         // is likely to get there ("likely 4:27 AM"), a clock time beside a
         // clock time. ("Likely 10 min late" under a stop marked 4:17 left
         // the reader to wonder which of the two the 4:17 was.)
         const guess = likely?.get(s.key);
-        const name = guess ? `${esc(s.name)}<small class="likely ${lateText(guess.min).cls}" title="${esc(T("From this train's past trips. The time on the right is the railroad's."))}">${esc(likelyAt(s, guess.min))}</small>` : esc(s.name);
+        const name = guess && guessDiffers(s, guess.min) ? `${esc(s.name)}<small class="likely" title="${esc(T("From this train's past trips. The time on the right is the railroad's."))}">${esc(upFirst(likelyAt(s, guess.min)))}</small>` : esc(s.name);
         return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${name}</span><span class="time">${time}</span></li>`;
       }).join("")}</ol></div>`)
     : "";
@@ -4249,14 +4247,17 @@ function renderDetail() {
   const keepScroll = el.scrollTop;
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
+  // Whose train it is, beside its route (unless the title already says so).
+  const operator = trainTitle(t) === a.name ? "" : `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>`;
   const hero = `<div class="hero train-hero">
       <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
         // The title is the train's line: it opens the line's page (or, with
         // no line or just the one, the railroad's).
         ? `<button type="button" class="hero-link" data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`
         : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2></div>
-      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
+      <div class="od-row">${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}${operator}</div>
       ${consistSection(t)}
+      ${trainActions(t)}
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
   renderParts(el, `train:${t.id}`, [hero, trainFacts(t), crowdSection(t), noticesHtml(t), stops, onBoardFor(t), historySection(t)]);
@@ -4435,6 +4436,12 @@ function likelyAt(s, min) {
   if (lateText(min).cls === "good" || !Number.isFinite(sched)) return likelyText(min);
   return T("likely {time}", { time: fmtTime(new Date(sched + min * 60000).toISOString(), s.tz) });
 }
+// Whether that likely time is far enough from the time shown to say.
+function guessDiffers(s, min) {
+  const sched = Date.parse(s.scheduled || s.time), shown = Date.parse(s.time);
+  return !Number.isFinite(sched) || !Number.isFinite(shown) || Math.abs(sched + min * 60000 - shown) >= LATE_MIN * 60000;
+}
+const upFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 // now: how late it is, where that's said beside it. Late now and on time
 // there reads as a contradiction unless it says the train makes it up.
 const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("likely back on time") : T("likely on time")) : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
@@ -4448,7 +4455,7 @@ function likelyLine(t) {
   const stop = guessStop(t), guess = stop && likelyDelays(t)?.get(stop.key);
   if (!guess) return "";
   const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : likelyText(guess.min, t.delayMin);
-  return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("from {n} past trips", { n: guess.n }))}`}</p>`;
+  return `<p class="likely-note"${guess.usual ? "" : ` title="${esc(upFirst(T("from {n} past trips", { n: guess.n })))}"`}><span class="likely ${lateText(guess.min).cls}">${esc(upFirst(text))}</span> ${esc(T("at {place}", { place: stop.name }))}</p>`;
 }
 
 const HISTORY_DAYS = 14;
