@@ -756,6 +756,8 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero .od { margin: var(--s2) 0 0; font-size: var(--fs-md); }
 .hero .od .arrow { color: var(--faint); margin: 0 var(--s1); }
 
+/* Railroad and tracking controls below the next stop. */
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
 
 /* Number plate: the train's number on a white sign, railroad color on top. */
 .plate {
@@ -902,13 +904,13 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
   text-underline-offset: 2px;
 }
 .stops li.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.stops li.past, .stops li.past .time .late { color: var(--muted); }
+.stops li.past { color: var(--faint); }
 .stops li.past .stop-dot::before { background: var(--faint); border-color: var(--faint); }
 .stops li.next { font-weight: 600; }
 .stops li.next .stop-dot::before { border-color: var(--line-color, var(--accent)); background: var(--line-color, var(--accent)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--line-color, var(--accent)) 25%, transparent); }
 .stops .time { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .stops .time .late { color: var(--warn); }
-.stops .time .was { margin-right: 6px; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
+.stops .time .was { margin-left: 6px; font-size: var(--fs-xs); color: var(--faint); }
 
 /* Tracking to a stop: the line from the train to it is drawn in the line's
    color and the stops after it are greyed out. */
@@ -932,9 +934,9 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
   background: var(--panel-solid);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--line-color, var(--accent)) 28%, transparent);
 }
-.stops li.beyond, .stops li.beyond .time, .stops li.beyond .time :is(.late, .was) { color: var(--faint); }
+.stops li.beyond, .stops li.beyond .time, .stops li.beyond .time .late { color: var(--faint); }
 .stops li.beyond .stop-dot::before, .stops li.before .stop-dot::before { border-color: var(--line); }
-.stops li.before, .stops li.before .time, .stops li.before .time :is(.late, .was) { color: var(--faint); }
+.stops li.before, .stops li.before .time, .stops li.before .time .late { color: var(--faint); }
 /* The stops on the way are ringed in the line's color too. */
 .stops li.ride:not(.next) .stop-dot::before { border-color: var(--line-color, var(--accent)); }
 /* Stops of the ride the train has already passed: filled in, like steps done. */

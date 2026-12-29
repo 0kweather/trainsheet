@@ -3360,25 +3360,39 @@ function statusSpan(t, kind) {
   return `<span class="${kind} ${st.cls}${inferred ? " inferred" : ""}"${inferred ? ` title="${INFERRED_TITLE}"` : ""}>${esc(st.text)}</span>`;
 }
 
-// How long ago and how fast it was last seen, under the train in its
-// timeline.
-function seenNote(t) {
-  const note = [];
+// Keep the countdown and the published arrival together. The status is
+// for the train, while the struck-through time refers to this stop alone.
+function trainFacts(t) {
+  const a = AGENCIES[t.agency];
+  const next = t.stops?.find((s) => s.status === "next") || t.stops?.find((s) => s.status === "future");
+  const nextName = next?.name || t.nextStop;
+  const at = next && Date.parse(next.time);
+  const eta = at ? fmtIn(at) : "";
+  const late = at && Math.round((at - Date.parse(next.scheduled)) / 60000) >= LATE_MIN;
+  const scheduled = late ? fmtTime(next.scheduled, next.tz) : "";
+  const status = statusSpan(t, "pill");
+  let speed = "";
   if (t.speedMph != null && !t.estimated) {
-    const km = unitsOf(t.agency) === "km";
-    note.push(`${Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph)} ${km ? "km/h" : T("mph")}`);
+    const km = unitsOf(t.agency) === "km", v = Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph);
+    speed = `<span class="ft-speed">${nextName ? "" : T("Speed") + " "}${v} ${km ? "km/h" : T("mph")}</span>`;
   }
-  if (t.estimated) note.push(`${T("Estimated from predicted times")} · ${fmtAgo(t.updated)}`);
-  else note.push(T("seen {ago}", { ago: fmtAgo(t.updated) }));
+  const summary = nextName || status || speed ? `<div class="ft">
+      <div class="ft-head">${nextName ? `<span>${T("Next stop")}</span>` : ""}${status}</div>
+      ${nextName ? `<div class="ft-main"><strong>${esc(nextName)}</strong>${eta ? `<span class="ft-eta">${esc(eta === T("now") ? T("Now") : eta)}</span>` : ""}</div>` : ""}
+      ${at || speed ? `<div class="ft-sub"><span>${at ? esc(fmtTime(next.time, next.tz)) : ""}${late ? ` <s aria-label="${esc(T("scheduled {time}", { time: scheduled }))}">${esc(scheduled)}</s>` : ""}</span>${speed}</div>` : ""}
+    </div>` : "";
+  const note = t.estimated ? `${T("Estimated from predicted times")} · ${fmtAgo(t.updated)}` : `${T("GPS")} · ${fmtAgo(t.updated)}`;
   // A railroad's own last report of it (a detail source's).
-  if (t.reported) note.push(T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }));
-  return upFirst(note.join(" · "));
-}
-// How soon it's at a stop: "in 52 min", "Arriving now", "At station".
-function soonText(s) {
-  if (s.here) return T("At station");
-  const at = Date.parse(s.time), eta = at ? fmtIn(at) : "";
-  return !eta ? "" : eta === T("now") ? T("Arriving now") : T("in {time}", { time: eta });
+  const seen = t.reported ? ` · ${T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) })}` : "";
+  return `<div class="facts">${summary}
+    <div class="hero-actions">
+      <div class="ft-source">
+        <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>
+        <p class="ft-note">${t.estimated ? "" : SIGNAL_ICON}${esc(note + seen)}</p>
+      </div>
+      ${trackButton(t)}
+    </div>
+    ${likelyLine(t)}</div>`;
 }
 
 function trainTitle(t) {
@@ -4166,21 +4180,7 @@ function applyWash() {
   panel.toggleAttribute("data-wash", Boolean(color));
   if (color) panel.style.setProperty("--wash", color); // (kept when there's none, so it fades out in its colour)
 }
-// Track, in the bar over a train's page: always in reach, however far down
-// its stops the page is scrolled. ("Tracking" alone once it is: the stop
-// it's tracked to is marked in the stops and named on the sheet it opens.)
-function syncTrackSlot() {
-  const t = state.work || state.railroad || state.station ? null : state.trains.get(state.selected);
-  const html = t ? trackButton(t) : "", slot = $("track-slot");
-  if (slot.dataset.html === html) return;
-  const focused = slot.contains(document.activeElement);
-  slot.dataset.html = html;
-  slot.innerHTML = html;
-  if (focused) slot.querySelector("button")?.focus();
-}
-
 function renderDetail() {
-  syncTrackSlot();
   if (pressing) { redrawAfterPress = true; return; }
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
@@ -4220,72 +4220,50 @@ function renderDetail() {
   const passed = ahead < 0 ? (t.stops?.length || 0) : ahead;
   const fold = !pastOpen.has(t.id) && passed > 2 ? passed - 1 : 0;
   const foldRow = fold ? `<li class="past fold" data-fold-past role="button" tabindex="0"><span class="stop-dot" aria-hidden="true"></span><span>${esc(Tn(fold, "{n} earlier stop", "{n} earlier stops"))}</span><span class="time" aria-hidden="true">›</span></li>` : "";
-  // The train itself, drawn on its line where it is: after the last stop it
-  // left (or the one it's at), before the next.
-  const trainRow = `<li class="tl-train${dest < 0 ? "" : from < dest ? " ride" : " beyond"}"><span class="tl-arrow" aria-hidden="true"></span><div>${consistSection(t)}
-      <p class="tl-note">${t.estimated ? "" : SIGNAL_ICON}<span data-seen></span></p></div></li>`;
-  // A train whose feed names its next stop and no others has that one.
-  const list = t.stops?.length ? t.stops : t.nextStop ? [{ name: t.nextStop, status: "next" }] : [];
-  const next = list.find((s) => s.status !== "past");
-  const rows = list.map((s, i) => {
-    if (i < fold) return "";
-    const isNext = s === next, left = s.status === "past" && list[i + 1] === next && Boolean(next);
-    // Late by five minutes or more: the new time, over the timetable's,
-    // smaller and struck through. (Once it's left, just when it did.)
-    const lateMin = s.scheduled && s.time ? Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) : 0;
-    const time = !s.time ? "" : lateMin >= LATE_MIN && s.status !== "past"
-      ? `<span class="late">${fmtTime(s.time, s.tz)}</span><s class="was" aria-label="${esc(T("scheduled {time}", { time: fmtTime(s.scheduled, s.tz) }))}">${fmtTime(s.scheduled, s.tz)}</s>`
-      : `<span>${fmtTime(s.time, s.tz)}</span>`;
-    // Each stop opens its station's page ("back" returns to this train).
-    const sid = s.key && state.stationOfKey?.get(s.key);
-    const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
-    // Under its name, when Trainsheet's own guess from the train's past
-    // trips is five minutes or more off the railroad's time at the
-    // right (nearer, it only said that time twice): the time it
-    // is likely to get there ("likely 4:27 AM"), a clock time beside a
-    // clock time. ("Likely 10 min late" under a stop marked 4:17 left
-    // the reader to wonder which of the two the 4:17 was.) The next stop
-    // says how soon it is instead.
-    const guess = likely?.get(s.key);
-    const under = isNext ? `<small class="tl-soon" data-soon></small>`
-      : guess && guessDiffers(s, guess.min) ? `<small class="likely" title="${esc(T("From this train's past trips. The time on the right is the railroad's."))}">${esc(upFirst(likelyAt(s, guess.min)))}</small>` : "";
-    return `<li class="${s.status}${isNext ? " next" : ""}${s.here ? " here" : ""}${leg(i)}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${left ? esc(T("Left {place}", { place: s.name })) : esc(s.name)}${under}</span><span class="time">${time}</span></li>`;
-  });
-  const spot = next ? list.indexOf(next) + (next.here ? 1 : 0) : list.length;
-  const stops = `<section class="tl-sec" aria-label="${esc(T("Stops"))}"><div class="stops-scroll"><ol class="stops tl${dest < 0 ? "" : " riding"}" style="--line-color:${lineColor}">${foldRow}${rows.slice(0, spot).join("")}${trainRow}${rows.slice(spot).join("")}</ol></div>${likelyLine(t)}</section>`;
+  const stops = t.stops?.length
+    ? rrSection("stops", T("Stops"), t.stops.length, `<div class="stops-scroll"><ol class="stops" style="--line-color:${lineColor}">${foldRow}${t.stops.map((s, i) => {
+        if (i < fold) return "";
+        // Late by five minutes or more: the new time, with the timetable's
+        // beside it, smaller and struck through.
+        const lateMin = s.scheduled && s.time ? Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) : 0;
+        const time = lateMin >= LATE_MIN
+          ? `<span class="late">${fmtTime(s.time, s.tz)}</span><s class="was" aria-label="${esc(T("scheduled {time}", { time: fmtTime(s.scheduled, s.tz) }))}">${fmtTime(s.scheduled, s.tz)}</s>`
+          : fmtTime(s.time, s.tz);
+        // Each stop opens its station's page ("back" returns to this train).
+        const sid = s.key && state.stationOfKey?.get(s.key);
+        const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
+        // Under its name, when Trainsheet's own guess from the train's past
+        // trips differs from the railroad's time at the right: the time it
+        // is likely to get there ("likely 4:27 AM"), a clock time beside a
+        // clock time. ("Likely 10 min late" under a stop marked 4:17 left
+        // the reader to wonder which of the two the 4:17 was.)
+        const guess = likely?.get(s.key);
+        const name = guess ? `${esc(s.name)}<small class="likely ${lateText(guess.min).cls}" title="${esc(T("From this train's past trips. The time on the right is the railroad's."))}">${esc(likelyAt(s, guess.min))}</small>` : esc(s.name);
+        return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${name}</span><span class="time">${time}</span></li>`;
+      }).join("")}</ol></div>`)
+    : "";
   // Re-rendering replaces the content; keep the reader where they were in
   // the panel, the cars strip and the stop list (same train only).
   const same = el.dataset.train === t.id;
   const keepScroll = el.scrollTop;
   const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
   el.dataset.train = t.id;
-  // Whose train it is, across from how it's doing (unless the title already
-  // says so).
-  const operator = trainTitle(t) === a.name ? "" : `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button>`;
-  // Its notices come after its stops, which can run long: a line up here
-  // says they're there, and goes to them.
-  const noticeCount = state.notices.id === t.id ? state.notices.list.length : 0;
   const hero = `<div class="hero train-hero">
-      <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<div><h2>${t.route && !singleLine(t.agency)
+      <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
         // The title is the train's line: it opens the line's page (or, with
         // no line or just the one, the railroad's).
         ? `<button type="button" class="hero-link" data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`
-        : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2>${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}</div></div>
-      <div class="hero-state">${statusSpan(t, "pill")}${operator}${rec ? rideModeButton(rec, "btn small") : ""}</div>
-      ${noticeCount ? `<button type="button" class="hero-notices" data-jump-notices><span class="notice-icon" aria-hidden="true">!</span>${esc(T("Service notices"))} <span class="notices-count">${noticeCount}</span><span class="hero-go" aria-hidden="true">›</span></button>` : ""}
+        : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2></div>
+      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
+      ${consistSection(t)}
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
-  renderParts(el, `train:${t.id}`, [hero, crowdSection(t), stops, noticesHtml(t), onBoardFor(t), historySection(t)]);
-  // What changes by the minute is filled in after, so the list and the cars
-  // aren't drawn again (and a swipe through them cut short) for it.
-  const fill = (sel, text) => { const n = el.querySelector(sel); if (n && n.textContent !== text) n.textContent = text; };
-  fill("[data-seen]", seenNote(t));
-  if (next) fill("[data-soon]", soonText(next));
+  renderParts(el, `train:${t.id}`, [hero, trainFacts(t), crowdSection(t), noticesHtml(t), stops, onBoardFor(t), historySection(t)]);
   if (opened) flipPlate(el.querySelector(".hero-title .plate > span"));
   el.scrollTop = keepScroll;
-  const strip = el.querySelector(".consist-strip"), scroller = el.querySelector(".stops-scroll");
+  const strip = el.querySelector(".consist-strip"), list = el.querySelector(".stops-scroll");
   if (strip) strip.scrollLeft = stripScroll.get(t.id) || 0;
-  if (scroller) scroller.scrollTop = keepStops;
+  if (list) list.scrollTop = keepStops;
 }
 
 // The train's number flips into its plate character by character, like a
@@ -4456,12 +4434,6 @@ function likelyAt(s, min) {
   if (lateText(min).cls === "good" || !Number.isFinite(sched)) return likelyText(min);
   return T("likely {time}", { time: fmtTime(new Date(sched + min * 60000).toISOString(), s.tz) });
 }
-// Whether that likely time is far enough from the time shown to say.
-function guessDiffers(s, min) {
-  const sched = Date.parse(s.scheduled || s.time), shown = Date.parse(s.time);
-  return !Number.isFinite(sched) || !Number.isFinite(shown) || Math.abs(sched + min * 60000 - shown) >= LATE_MIN * 60000;
-}
-const upFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 // now: how late it is, where that's said beside it. Late now and on time
 // there reads as a contradiction unless it says the train makes it up.
 const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("likely back on time") : T("likely on time")) : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
@@ -4475,7 +4447,7 @@ function likelyLine(t) {
   const stop = guessStop(t), guess = stop && likelyDelays(t)?.get(stop.key);
   if (!guess) return "";
   const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : likelyText(guess.min, t.delayMin);
-  return `<p class="likely-note"${guess.usual ? "" : ` title="${esc(upFirst(T("from {n} past trips", { n: guess.n })))}"`}><span class="likely ${lateText(guess.min).cls}">${esc(upFirst(text))}</span> ${esc(T("at {place}", { place: stop.name }))}</p>`;
+  return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("from {n} past trips", { n: guess.n }))}`}</p>`;
 }
 
 const HISTORY_DAYS = 14;
@@ -5653,10 +5625,9 @@ const BELL_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="
 function trackButton(t) {
   const rec = state.tracked.find((r) => r.id === t.id);
   if (rec) {
-    const label = rec.stopName ? ` aria-label="${esc(T("Tracking to {to}", { to: rec.stopName }))}" title="${esc(T("Tracking to {to}", { to: rec.stopName }))}"` : "";
-    return `<button type="button" class="btn small tracking-btn" data-track="${esc(t.id)}"${label}>${BELL_ICON}<span>${T("Tracking")}</span></button>`;
+    return `<button type="button" class="btn small tracking-btn" data-track="${esc(t.id)}">${BELL_ICON}${esc(rec.stopName ? T("Tracking to {to}", { to: rec.stopName }) : T("Tracking"))}</button>${rideModeButton(rec, "btn small")}`;
   }
-  return `<button type="button" class="btn primary small track-btn" data-track="${esc(t.id)}">${BELL_ICON}<span>${T("Track")}</span></button>`;
+  return `<button type="button" class="btn primary small track-btn" data-track="${esc(t.id)}">${BELL_ICON}${T("Track")}</button>`;
 }
 
 // The stops still ahead, for the sheet: the one it's at or coming to next,
@@ -6951,13 +6922,10 @@ on("train-detail", "click", (e) => {
   }
   const loc = e.target.closest("[data-ride-mode]");
   if (loc) return toggleRideMode(loc.dataset.rideMode);
-  if (e.target.closest("[data-jump-notices]")) {
-    if (state.noticesCollapsed) {
-      state.noticesCollapsed = false;
-      store.set("tt-notices-collapsed", false);
-      renderDetail();
-    }
-    $("train-detail").querySelector(".notices")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  const track = e.target.closest("[data-track]");
+  if (track) {
+    const t = state.trains.get(track.dataset.track);
+    if (t) openTrackSheet(t);
     return;
   }
   const stop = e.target.closest("[data-untrack]");
@@ -6966,10 +6934,6 @@ on("train-detail", "click", (e) => {
   if (b) select(b.dataset.select); // Back from it goes to the page it was opened from (the trail)
   const st = e.target.closest("[data-station]");
   if (st) selectStation(st.dataset.station);
-});
-on("track-slot", "click", (e) => {
-  const track = e.target.closest("[data-track]"), t = track && state.trains.get(track.dataset.track);
-  if (t) openTrackSheet(t);
 });
 on("follow-btn", "click", () => {
   setFollow(!state.follow);
