@@ -1215,10 +1215,11 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .sb-toggle .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; align-self: flex-start; margin-top: 5px; }
 .sb-toggle .sub { color: var(--muted); font-size: var(--fs-xs); }
 /* Like the section headings': pointing right when folded, down when open. */
-.sb-toggle .chev { flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform var(--t-fast); }
-.sb.open .sb-toggle .chev { transform: none; }
+.sb-fold { flex: none; align-self: stretch; display: grid; place-items: center; width: 44px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; }
+.sb-fold .chev { color: var(--muted); transform: rotate(-90deg); transition: transform var(--t-fast); }
+.sb.open .sb-fold .chev { transform: none; }
 .sb-go { flex: none; color: var(--muted); font-size: var(--fs-md); }
-.sb-toggle:hover, .sb-toggle:focus-visible { background: var(--hover); outline: none; }
+.sb-toggle:hover, .sb-toggle:focus-visible, .sb-fold:hover, .sb-fold:focus-visible { background: var(--hover); outline: none; }
 .sb-lines { list-style: none; margin: 0 0 var(--s2) 22px; padding: 0; }
 .sb-lines li + li { border-top: 1px solid var(--line); }
 
@@ -1226,6 +1227,10 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
 .hero-link { transition: color var(--t-fast) ease; }
 .hero-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+/* A railroad's name in a sentence or a list's row, opening its page. */
+.rr-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.rr-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.rr-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* On hover the title takes its line's color and its arrow slides along. */
 .hero-link:hover { color: var(--hc, inherit); }
 .agency-name.hero-link:hover { opacity: 0.8; }

@@ -37,6 +37,18 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // A title that may break after a slash ("Framingham/Worcester Line"), which
 // browsers otherwise treat as one unbreakable word.
 const escTitle = (s) => esc(s).replace(/\//g, "/<wbr>");
+// A railroad's name wherever it's written, opening the railroad's page. A
+// span, not a button, as many sit inside a row that's a button itself (whose
+// own page links the railroad, for the keyboard); on its own in the text of a
+// page (own: true) it's a button.
+const rrLink = (id, text = AGENCIES[id]?.short || id, { own = false } = {}) => (!AGENCIES[id] ? esc(text)
+  : own ? `<button type="button" class="rr-link" data-railroad="${esc(id)}">${esc(text)}</button>`
+  : `<span class="rr-link" data-railroad="${esc(id)}">${esc(text)}</span>`);
+// A translated sentence naming a railroad at {key}, its name a link.
+const rrText = (id, key, text, vars = {}) => esc(T(text, { ...vars, [key]: "\u0001" }))
+  .replace("\u0001", () => rrLink(id, AGENCIES[id].short || AGENCIES[id].name, { own: true }));
+// The parts of a row's small print, already HTML, the empty ones left out.
+const dots = (...parts) => parts.filter(Boolean).join(" · ");
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -1624,10 +1636,10 @@ function renderWork() {
   const trains = !theirs.some((t) => t.stops?.length) ? "" : `<section class="rr-sec"><h3 class="section-title">${esc(T("Trains through it now"))} <span class="rr-count">${through.length}</span></h3>
     ${through.length ? runningList(a, through) : `<p class="empty">${esc(T("None of its trains are due through it right now."))}</p>`}</section>`;
   const body = String(w.description || "").trim().replace(/\r/g, "");
-  const notice = `<section class="rr-sec"><h3 class="section-title">${esc(T("From {railroad}", { railroad: a.short || a.name }))}</h3>
+  const notice = `<section class="rr-sec"><h3 class="section-title">${rrText(w.agency, "railroad", "From {railroad}")}</h3>
     <div class="work-notice"><p><strong>${esc(w.header)}</strong></p>${body && body !== w.header ? `<p>${esc(body.length > 900 ? `${body.slice(0, 900)}…` : body).replace(/\n+/g, "<br>")}</p>` : ""}
     ${w.url ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(T("The railroad’s notice"))} ›</a>` : ""}
-    ${w.posted ? `<p class="work-posted">${esc(T("As posted by {railroad} on {date}", { railroad: a.short || a.name, date: dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(Date.parse(`${w.posted}T12:00:00`)) }))}</p>` : ""}</div></section>`;
+    ${w.posted ? `<p class="work-posted">${rrText(w.agency, "railroad", "As posted by {railroad} on {date}", { date: dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(Date.parse(`${w.posted}T12:00:00`)) })}</p>` : ""}</div></section>`;
   renderParts(el, `work:${w.id}`, [hero, when, trains, notice]);
 }
 
@@ -2931,7 +2943,7 @@ function nextTripCard(legs) {
   const status = live ? statusSpan(live, "status") : usual ? `<span class="nt-usual ${lateText(usual.median).cls}">${esc(lateText(usual.median).cls === "good" ? T("Usually on time") : T("Usually {late}", { late: lateText(usual.median).text.toLowerCase() }))}</span>` : "";
   const train = legs.length > 1
     ? `${legs.map((l) => { const la = AGENCIES[l.agency] || a; return plate(l.number || la.short, la.color, "xs"); }).join('<span class="tk-then" aria-hidden="true">›</span>')}<span>${esc(T("{n} trains", { n: legs.length }))}</span>`
-    : `${plate(r.number || a.short, a.color, "xs")}<span>${esc(r.route || a.name)}</span>`;
+    : `${plate(r.number || a.short, a.color, "xs")}<span>${r.route ? esc(r.route) : rrLink(r.agency, a.name)}</span>`;
   return `<div class="trip-card">
     <div class="tk-top"><span class="tk-train">${train}</span>${status}</div>
     <div class="tk-label">${esc(label)}</div>
@@ -2973,7 +2985,7 @@ const changesOf = (legs) => legs.slice(1).map((r, i) => {
   return { place: legs[i].to_name || r.from_name || "", wait: wait >= 0 && wait < 86400000 ? wait : null };
 });
 const changeText = (c) => (c.wait != null ? T("Change at {place} · {wait}", { place: c.place, wait: fmtSpan(c.wait) }) : T("Change at {place}", { place: c.place }));
-const tripName = (legs) => legs.map((l) => l.route || AGENCIES[l.agency]?.name || l.agency).join(" → ");
+const tripNameHtml = (legs) => legs.map((l) => (l.route ? esc(l.route) : rrLink(l.agency, AGENCIES[l.agency]?.name || l.agency))).join(" → ");
 // The trains, one under the other, and each change between them: on the
 // next trip's card, and History's.
 function journeyLegs(legs, cur = null) {
@@ -2983,7 +2995,7 @@ function journeyLegs(legs, cur = null) {
     const times = [tripTime(l.depart_at, l.from_key, l.agency), tripTime(l.arrive_at, l.to_key, l.agency)].filter(Boolean).join(" – ");
     return (i ? `<li class="jl-change">${esc(changeText(changes[i - 1]))}</li>` : "") +
       `<li class="jl-leg${l === cur ? " now" : ""}" style="--c:${la.color}">${plate(l.number || la.short, la.color, "xs")}
-        <span class="jl-text"><span class="title">${esc(l.route || la.name)}</span><span class="sub">${esc([[l.from_name, l.to_name].filter(Boolean).join(" → "), times].filter(Boolean).join(" · "))}</span></span></li>`;
+        <span class="jl-text"><span class="title">${l.route ? esc(l.route) : rrLink(l.agency, la.name)}</span><span class="sub">${esc([[l.from_name, l.to_name].filter(Boolean).join(" → "), times].filter(Boolean).join(" · "))}</span></span></li>`;
   }).join("")}</ol>`;
 }
 // Time on each train, and waiting between them, end to end.
@@ -3009,7 +3021,7 @@ function journeyRow(legs) {
   const sub = [[r.from_name, last.to_name].filter(Boolean).join(" → "), Tn(legs.length - 1, "1 change", "{n} changes"), tripTime(r.depart_at, r.from_key, r.agency)].filter(Boolean).join(" · ");
   return `<button type="button" class="home-row trip-row journey-row" data-trip="${esc(r.id)}">
       <span class="tr-date"><span>${esc(month)}</span><strong>${day}</strong></span>
-      <span class="home-row-text"><span class="title">${esc(tripName(legs))}</span><span class="sub">${esc(sub)}</span>${journeyBar(legs)}</span>
+      <span class="home-row-text"><span class="title">${tripNameHtml(legs)}</span><span class="sub">${esc(sub)}</span>${journeyBar(legs)}</span>
       <span class="tr-bell" title="${T("Tracked on the day")}">${BELL_ICON}</span>
     </button>`;
 }
@@ -3020,7 +3032,7 @@ function journeyCard(legs) {
   const took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
   const meta = [Tn(legs.length, "1 train", "{n} trains"), took > 0 && took < 4 * 86400000 ? fmtSpan(took) : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="journey-card" data-trip="${esc(r.id)}">
-      <span class="jc-head"><strong>${esc([r.from_name, last.to_name].filter(Boolean).join(" → ") || tripName(legs))}</strong><span>${esc([tripDate(r.service_date), meta].join(" · "))}</span></span>
+      <span class="jc-head"><strong>${esc([r.from_name, last.to_name].filter(Boolean).join(" → ")) || tripNameHtml(legs)}</strong><span>${esc([tripDate(r.service_date), meta].join(" · "))}</span></span>
       ${journeyLegs(legs)}
       ${journeyBar(legs)}
     </button>`;
@@ -3033,7 +3045,7 @@ const confirmRow = (legs) => {
   const leg = [r.from_name, last.to_name].filter(Boolean).join(" → ");
   return `<div class="home-row trip-row confirm-row">
     <button type="button" class="confirm-open" data-trip="${esc(r.id)}">${plate(r.number || a.short, a.color, "xs")}
-      <span class="home-row-text"><span class="title">${esc(tripName(legs))}</span><span class="sub">${esc([leg, tripDate(r.service_date)].filter(Boolean).join(" · "))}</span></span></button>
+      <span class="home-row-text"><span class="title">${tripNameHtml(legs)}</span><span class="sub">${esc([leg, tripDate(r.service_date)].filter(Boolean).join(" · "))}</span></span></button>
     <button type="button" class="btn small" data-trip-taken="${esc(r.id)}">${T("I took it")}</button>
   </div>`;
 };
@@ -3135,7 +3147,7 @@ function historyHtml() {
       <div class="hm-label">${T("Ridden most")}</div>
       <div class="hm-cars">${consistHtml(most.c, AGENCIES[most.agency]?.color, "histmost")}</div>
       <div class="hm-name">${esc(modelsLine(most.c))}</div>
-      <div class="hm-sub">${esc(`${AGENCIES[most.agency]?.short || most.agency} · ${list.length > journeys.length ? T("{k} of your {n} trains", { k: most.n, n: list.length }) : T("{k} of your {n} trips", { k: most.n, n: list.length })}`)}</div>
+      <div class="hm-sub">${dots(rrLink(most.agency), esc(list.length > journeys.length ? T("{k} of your {n} trains", { k: most.n, n: list.length }) : T("{k} of your {n} trips", { k: most.n, n: list.length })))}</div>
     </div>` : "";
   // The top railroad and station.
   const tally = (keys) => { const m = new Map(); for (const k of keys) if (k) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1])[0]; };
@@ -3170,7 +3182,7 @@ function tripRowHome(r) {
     : [tripTime(r.depart_at, r.from_key, r.agency), r.service_date.slice(0, 4) !== String(new Date().getFullYear()) ? r.service_date.slice(0, 4) : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="home-row trip-row" data-trip="${esc(r.id)}">
       ${past ? plate(r.number || a.short, a.color, "xs") : `<span class="tr-date"><span>${esc(month)}</span><strong>${day}</strong></span>`}
-      <span class="home-row-text"><span class="title">${esc([past ? "" : a.short, r.route || (past ? a.name : ""), r.number && !past ? r.number : ""].filter(Boolean).join(" "))}</span>
+      <span class="home-row-text"><span class="title">${[past ? "" : rrLink(r.agency, a.short), r.route ? esc(r.route) : past ? rrLink(r.agency, a.name) : "", past ? "" : esc(r.number || "")].filter(Boolean).join(" ")}</span>
         <span class="sub">${esc([leg, when].filter(Boolean).join(" · "))}</span></span>
       ${past ? "" : `<span class="tr-bell" title="${T("Tracked on the day")}">${BELL_ICON}</span>`}
     </button>`;
@@ -3297,7 +3309,7 @@ function nearbyHtml() {
     return `<div class="near-row">
       <button type="button" class="result near-train" data-select="${esc(t.id)}">
         <span class="near-plate">${plate(t.number || a.short, a.color, "xs")}</span>
-        <span class="near-text"><span class="title">${esc(trainTitle(t))}</span><span class="sub">${esc([a.short, away].join(" · "))}</span>${where || status
+        <span class="near-text"><span class="title">${esc(trainTitle(t))}</span><span class="sub">${dots(rrLink(t.agency), esc(away))}</span>${where || status
           ? `<span class="sub">${statusSpan(t, "status")}${where && status ? " · " : ""}${esc(where)}</span>` : ""}</span>
       </button>
       ${tracked ? `<span class="near-tracking">${BELL_ICON}${T("Tracking")}</span>`
@@ -3497,7 +3509,7 @@ function routeHtml({ from, to }) {
     return `<div class="result-row">
       <button type="button" class="result" ${live ? `data-select="${esc(live.id)}"` : `data-route-pick="${i}"`}>
         ${resultPlate(r.number || a.short, a.color)}
-        <span><span class="title">${esc(fmtTime(r.departAt, r.fromTz))} – ${esc(fmtTime(r.arriveAt, r.toTz))}</span><br><span class="sub">${esc([r.route, a.short, fmtSpan(Date.parse(r.arriveAt) - Date.parse(r.departAt))].filter(Boolean).join(" · "))}</span></span>
+        <span><span class="title">${esc(fmtTime(r.departAt, r.fromTz))} – ${esc(fmtTime(r.arriveAt, r.toTz))}</span><br><span class="sub">${dots(esc(r.route), rrLink(r.agency, a.short), esc(fmtSpan(Date.parse(r.arriveAt) - Date.parse(r.departAt))))}</span></span>
         ${live ? statusSpan(live, "status") : "<span></span>"}
       </button>${addBtn(hasTrip(r.agency, r.number, day), `data-add-route="${i}"`, name)}</div>`;
   }).join("") + (got.exact ? "" : `<p class="results-more">${T("Trains on that weekday, as the timetable runs now.")}</p>`);
@@ -3602,7 +3614,7 @@ function renderResults() {
   stationHits.sort((a, b) => a.rank - b.rank || b.st.major - a.st.major || b.st.members.length - a.st.members.length || a.st.name.localeCompare(b.st.name));
   const stationHtml = stationHits.slice(0, 6).map(({ st }) => `<button class="result" data-station="${esc(st.id)}">
       <span class="station-icon" style="--c:${AGENCIES[st.agencies[0]].color}"></span>
-      <span><span class="title">${esc(st.name)}</span><br><span class="sub">${esc([st.place, st.agencies.map((id) => AGENCIES[id].short).join(", ")].filter(Boolean).join(" · "))}</span></span>
+      <span><span class="title">${esc(st.name)}</span><br><span class="sub">${dots(esc(st.place), st.agencies.map((id) => rrLink(id)).join(", "))}</span></span>
       <span></span>
     </button>`).join("");
   const stationBlock = stationHtml ? `<div class="group-title">${T("Stations")}</div>${stationHtml}` : "";
@@ -3625,7 +3637,7 @@ function renderResults() {
     const a = AGENCIES[l.agency];
     return `<button class="result" data-open-line="${esc(l.name)}" data-line-railroad="${l.agency}">
       <span class="line-icon">${lineMark(l.agency, l.name)}</span>
-      <span><span class="title">${esc(l.name)}</span><br><span class="sub">${esc(a.short)}</span></span>
+      <span><span class="title">${esc(l.name)}</span><br><span class="sub">${rrLink(l.agency)}</span></span>
       <span class="count">${T("{n} running", { n: l.running })} ›</span>
     </button>`;
   }).join("") : "";
@@ -3667,7 +3679,7 @@ function renderResults() {
       .filter(Boolean).join(" · ") || T(a.region);
     return `<div class="result-row"><button class="result" data-select="${esc(t.id)}">
       ${resultPlate(t.number || a.short, a.color)}
-      <span><span class="title">${esc(trainTitle(t))}</span><br><span class="sub">${esc(a.short)} · ${esc(sub)}</span></span>
+      <span><span class="title">${esc(trainTitle(t))}</span><br><span class="sub">${dots(rrLink(t.agency), esc(sub))}</span></span>
       ${statusSpan(t, "status")}
     </button>${t.number ? addBtn(hasTrip(t.agency, t.number, localDay()), `data-add-train="${esc(t.id)}"`, `${a.short} ${t.number}`) : ""}</div>`;
   };
@@ -3947,7 +3959,7 @@ function upcomingHtml(list) {
     const leaves = T("leaves {place} at {time}", { place: u.origin, time: fmtTime(new Date(u.at).toISOString(), u.tz) });
     return `<div class="result-row"><button type="button" class="result upcoming" data-upcoming="${esc(k)}" aria-expanded="${open}">
       ${resultPlate(u.number || a.short, a.color)}
-      <span><span class="title">${esc(u.dest ? T("{line} to {place}", { line: u.line, place: u.dest }) : u.line)}</span><br><span class="sub">${esc(a.short)} · ${esc(leaves)}${u.dayLabel ? ` · ${esc(u.dayLabel)}` : ""}</span></span>
+      <span><span class="title">${esc(u.dest ? T("{line} to {place}", { line: u.line, place: u.dest }) : u.line)}</span><br><span class="sub">${rrLink(u.id)} · ${esc(leaves)}${u.dayLabel ? ` · ${esc(u.dayLabel)}` : ""}</span></span>
       <span class="status neutral">${u.dayLabel && u.at - Date.now() >= 24 * 3600 * 1000 ? esc(tripDate(u.dayIso)) : esc(u.at - Date.now() < 30000 ? T("now") : T("in {time}", { time: fmtIn(u.at) }))}</span>
     </button>${u.number ? addBtn(hasTrip(u.id, u.number, localDay(u.at, u.tz)), `data-add-later="${esc(k)}"`, `${a.short} ${u.number}`) : ""}</div>${open ? upcomingStops(u) : ""}`;
   }).join("");
@@ -4611,8 +4623,8 @@ function renderModelPage(t, el) {
   const a = AGENCIES[t.agency];
   const width = Math.min(560, Math.max(240, el.clientWidth - 8));
   const why = !c.typical ? ""
-    : c.reported ? T("{rr}’s feed names one car, {number} ({name}); the rest is what typically runs on this line.", { rr: a.short, number: c.reported.number, name: c.reported.name })
-    : T("{rr} doesn’t report this train’s cars; this is what typically runs on this route.", { rr: a.short });
+    : c.reported ? rrText(t.agency, "rr", "{rr}’s feed names one car, {number} ({name}); the rest is what typically runs on this line.", { number: c.reported.number, name: c.reported.name })
+    : rrText(t.agency, "rr", "{rr} doesn’t report this train’s cars; this is what typically runs on this route.");
   const source = m?.source ? (() => { try { const h = new URL(m.source).hostname.replace(/^www\./, ""); return /wikipedia/.test(h) ? "Wikipedia" : h; } catch { return T("Source"); } })() : null;
   el.innerHTML = `
     <button type="button" class="link-btn back-link" data-model-back>‹ ${esc(t.backLabel || (t.number ? T("Train {n}", { n: t.number }) : trainTitle(t)))}</button>
@@ -4623,7 +4635,7 @@ function renderModelPage(t, el) {
       ${m ? `<dl class="facts wide">${facts(m, ["built", "fleet", "topSpeedMph", "powerHp", "seats", "lengthFt"], unitsOf(t.agency))}</dl>` : ""}
       ${m?.about ? `<p class="model-about">${esc(m.about)}</p>` : ""}
       ${source ? `<p class="model-source">${T("Source:")} <a href="${esc(m.source)}" target="_blank" rel="noopener">${esc(source)}</a></p>` : ""}
-      ${c.typical && !t.fleet ? `<div class="model-note"><strong>${T("Car count and type may not be accurate.")}</strong> ${esc(why)}${c.summary ? ` ${esc(T("Typical for this route: {summary}.", { summary: c.summary }))}` : ""}</div>` : ""}
+      ${c.typical && !t.fleet ? `<div class="model-note"><strong>${T("Car count and type may not be accurate.")}</strong> ${why}${c.summary ? ` ${esc(T("Typical for this route: {summary}.", { summary: c.summary }))}` : ""}</div>` : ""}
     </div>`;
 }
 
@@ -4660,7 +4672,7 @@ function statusLabel(text) {
 
 // A station's next train: its plate, where it's going, the track as a
 // platform-sign badge, and a countdown tile (the clock time beneath).
-function departureRow({ id, color, badge, title, operator, sub, time, tz, status, statusCls, inferred, track, likely }) {
+function departureRow({ id, agency, color, badge, title, operator, sub, time, tz, status, statusCls, inferred, track, likely }) {
   const min = time ? Math.round((time - Date.now()) / 60000) : null;
   const clock = time ? fmtTime(new Date(time).toISOString(), tz) : "";
   const big = min == null ? "—" : min <= 0 ? T("Now") : min < 60 ? `${min}<small>min</small>` : esc(clock);
@@ -4669,7 +4681,7 @@ function departureRow({ id, color, badge, title, operator, sub, time, tz, status
   const platform = track ? `<span class="trk">${esc(T("Track {n}", { n: track }))}</span>`
     : likely ? `<span class="trk likely" title="${esc(likely.title)}" aria-label="${esc(likely.title)}">${esc(T("Track {n}", { n: likely.tracks.join("/") }))}</span>` : "";
   const inner = `<span class="what"><span class="title">${escTitle(title)}</span>
-      <span class="dep-meta">${plate(badge, color, "xs")}${operator && operator !== badge ? `<span>${esc(operator)}</span>` : ""}${platform}${statusHtml}
+      <span class="dep-meta">${plate(badge, color, "xs")}${operator && operator !== badge ? `<span>${rrLink(agency, operator)}</span>` : ""}${platform}${statusHtml}
         ${sub ? `<span class="dep-line" title="${esc(sub)}">${esc(sub)}</span>` : ""}</span></span>
     <span class="cd${statusCls === "warn" || statusCls === "bad" ? ` ${statusCls}` : ""}${min >= 60 ? " far" : ""}"><strong>${big}</strong>${small ? `<span>${esc(small)}</span>` : ""}</span>`;
   return id
@@ -4711,7 +4723,7 @@ function renderStation() {
     rows.push({
       sort: time,
       html: departureRow({
-        id: t?.id, color: AGENCIES.mbta.color, badge: p.number || "MBTA",
+        id: t?.id, agency: "mbta", color: AGENCIES.mbta.color, badge: p.number || "MBTA",
         operator: AGENCIES.mbta.short,
         title: arrivals && t?.origin ? t.origin : p.headsign || p.route,
         sub: p.route, time, tz: p.tz, status: p.status || "", statusCls: "neutral", track: p.track,
@@ -4731,7 +4743,7 @@ function renderStation() {
       sort: time ?? Date.now(),
       likely: Boolean(likely),
       html: departureRow({
-        id: t.id, color: a.color, badge: t.number || a.short,
+        id: t.id, agency: t.agency, color: a.color, badge: t.number || a.short,
         title: (arrivals ? t.origin : t.destination) || trainTitle(t), operator: a.short,
         // Arrivals say where the train is now, for whoever's meeting it.
         sub: arrivals ? (!d.here && whereNow(t, st)) : t.route,
@@ -4770,9 +4782,8 @@ function renderStation() {
     const name = `<span class="country-swatch" style="background:${a.color}"></span><span><strong>${esc(a.name)}</strong>${sub || out ? `<br><span class="sub">${out ? `<span class="sb-out">${T("No trains right now")}</span>${sub ? " · " : ""}` : ""}${esc(sub)}</span>` : ""}</span>`;
     return `<li class="sb${open ? " open" : ""}">
       <div class="sb-row">
-        ${lines.length
-          ? `<button type="button" class="sb-toggle" data-served-toggle="${m.agency}" aria-expanded="${open}">${name}<svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
-          : `<button type="button" class="sb-toggle" data-railroad="${m.agency}">${name}<span class="sb-go">›</span></button>`}
+        <button type="button" class="sb-toggle" data-railroad="${m.agency}">${name}${lines.length ? "" : '<span class="sb-go">›</span>'}</button>
+        ${lines.length ? `<button type="button" class="sb-fold" data-served-toggle="${m.agency}" aria-expanded="${open}" aria-label="${esc(`${a.name}: ${T("Lines")}`)}" title="${esc(T("Lines"))}"><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}
       </div>
       ${open ? `<ul class="sb-lines">${lines.map(lineRow).join("")}</ul>` : ""}
     </li>`;
@@ -4791,7 +4802,7 @@ function renderStation() {
       <div class="station-title"><h2>${esc(st.name)}</h2>
         ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}</div>
       ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
-        <span><strong>${esc(T("No {railroad} trains here right now", { railroad: AGENCIES[d.agency].short }))}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
+        <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
       ${worksAt(st).map((w) => `<button type="button" class="oos-note work-note" data-work="${esc(w.id)}">${CONE_ICON}
         <span><strong>${esc(T(workPlaces.get(w.id)?.kind === "station" ? "Construction here, trains running" : "Construction on this stretch, trains running"))}</strong><span>${esc(w.header)}</span></span><span class="sb-go" aria-hidden="true">›</span></button>`).join("")}
     </div>`;
@@ -5467,7 +5478,7 @@ function renderLine() {
   const keepStrip = el.dataset.stripOf === typical.id ? strip?.scrollLeft || 0 : 0;
   el.dataset.stripOf = typical.id;
   const hero = `<div class="hero">
-      <div class="agency-name" style="--agency:${a.color}"><span class="rr-named">${railroadMark(id)}${esc(a.name)}</span></div>
+      <button type="button" class="agency-name hero-link" data-railroad="${id}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(id)}${esc(a.name)}</span></button>
       <h2>${escTitle(name)}</h2>
       ${consistSection(typical)}
     </div>`;
@@ -5889,7 +5900,7 @@ function renderTracked() {
       warn = `<span class="stale">${T("Not reporting · last seen {ago}", { ago: fmtAgo(rec.lastSeen) })}</span>`;
     }
     const left = trackedLeft(rec, t);
-    const sub = [status, warn].filter(Boolean).join(" · ") || esc(rec.route || AGENCIES[rec.agency]?.name || "");
+    const sub = [status, warn].filter(Boolean).join(" · ") || (rec.route ? esc(rec.route) : rrLink(rec.agency, AGENCIES[rec.agency]?.name || ""));
     return `<div class="tb-row" style="--c:${t?.routeColor || a.color}" role="button" tabindex="0" data-track-open="${esc(rec.id)}"${rec.id === open ? ' aria-current="true"' : ""}>
       ${plate(rec.number || a.short, a.color, "xs")}
       <span class="tb-main"><span class="tb-where">${where || esc(trainLabel(rec))}</span><span class="tb-sub">${sub}</span>${t ? rideEtaLines(rec, t) + rideModeButton(rec, "tb-loc") : ""}</span>
@@ -6888,6 +6899,8 @@ on("tracked", "click", (e) => {
   if (loc) return toggleRideMode(loc.dataset.rideMode);
   const x = e.target.closest("[data-untrack]");
   if (x) return untrack(x.dataset.untrack);
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   const card = e.target.closest("[data-track-open]");
   if (card) openTracked(card.dataset.trackOpen);
 });
@@ -7148,6 +7161,9 @@ on("results", "change", (e) => {
 });
 on("results", "click", (e) => {
   if (addFound(e)) return;
+  // A railroad's name, before the row it's in.
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   const day = e.target.closest("[data-route-day]");
   if (day) {
     state.routeDay = day.dataset.routeDay === localDay() ? null : day.dataset.routeDay;
@@ -7169,8 +7185,6 @@ on("results", "click", (e) => {
     }
     return;
   }
-  const rr = e.target.closest("[data-railroad]");
-  if (rr) return openRailroad(rr.dataset.railroad);
   const ln = e.target.closest("[data-open-line]");
   if (ln) return openLine(ln.dataset.lineRailroad, ln.dataset.openLine);
   const b = e.target.closest("[data-select]");
@@ -7200,6 +7214,9 @@ on("agencies", "change", (e) => {
   renderAgencies();
 });
 on("agencies", "click", (e) => {
+  // A railroad, or its name in a train's or a trip's row.
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   // Near you: find them, track a train, or open one.
   if (e.target.closest("[data-near-locate]")) return locateNear();
   const nearTrack = e.target.closest("[data-near-track]");
@@ -7253,7 +7270,6 @@ on("agencies", "click", (e) => {
     return renderAgencies();
   }
   const toggle = e.target.closest("[data-toggle]");
-  const info = e.target.closest("[data-railroad]");
   if (toggle) {
     const id = toggle.dataset.toggle;
     state.hidden.has(id) ? state.hidden.delete(id) : state.hidden.add(id);
@@ -7262,8 +7278,6 @@ on("agencies", "click", (e) => {
     redrawStations();
     redrawRail();
     renderAll();
-  } else if (info) {
-    openRailroad(info.dataset.railroad);
   }
 });
 
