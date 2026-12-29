@@ -3382,8 +3382,7 @@ function trainFacts(t) {
   const seen = t.reported ? T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }) : "";
   return [summary, `<div class="train-status">
     <div class="train-report">${speed}<span class="ft-note">${t.estimated ? "" : SIGNAL_ICON}${esc(note)}</span>${statusSpan(t, "pill")}</div>
-    ${seen ? `<div class="last-report">${esc(seen)}</div>` : ""}
-    ${likelyLine(t)}</div>`];
+    ${seen ? `<div class="last-report">${esc(seen)}</div>` : ""}</div>`];
 }
 
 function trainTitle(t) {
@@ -4510,18 +4509,6 @@ function estimatedAt(s, min, last) {
 // now: how late it is, where that's said beside it. Late now and on time
 // there reads as a contradiction unless it says the train makes it up.
 const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("estimated back on time") : T("estimated on time")) : T("estimated {late}", { late: lateText(min).text.toLowerCase() }));
-const usualText = (u) => `${lateText(u.median).cls === "good" ? T("Usually on time") : T("Usually {late}", { late: lateText(u.median).text.toLowerCase() })} · ${T("within {n} min on {k} of {m} trips", { n: ON_TIME_MIN, k: u.within, m: u.n })}`;
-// The stop a train's guess is about: the one it's tracked to, else its last.
-const guessStop = (t) => {
-  const rec = state.tracked.find((r) => r.id === t.id);
-  return (rec?.stopKey && t.stops?.find((s) => s.key === rec.stopKey)) || t.stops?.[t.stops.length - 1] || null;
-};
-function likelyLine(t) {
-  const stop = guessStop(t), guess = stop && likelyDelays(t)?.get(stop.key);
-  if (!guess) return "";
-  const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : likelyText(guess.min, t.delayMin);
-  return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("{n} past trips", { n: guess.n }))}`}</p>`;
-}
 
 const HISTORY_DAYS = 14;
 const ON_TIME_MIN = 10;
