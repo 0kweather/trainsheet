@@ -1094,13 +1094,11 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .ts-actions .btn:disabled { opacity: 0.5; cursor: default; }
 
 
-/* Likely delays: on the live card and on the next trip. */
-.likely-note { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--muted); }
-.likely-note .likely, .nt-usual { font-weight: 600; }
-.likely.good, .nt-usual.good { color: var(--good); }
-.likely.warn, .nt-usual.warn { color: var(--warn); }
-.likely.bad, .nt-usual.bad { color: var(--bad); }
-.nt-usual { font-size: var(--fs-sm); }
+/* How late it usually is, on the next trip. */
+.nt-usual { font-size: var(--fs-sm); font-weight: 600; }
+.nt-usual.good { color: var(--good); }
+.nt-usual.warn { color: var(--warn); }
+.nt-usual.bad { color: var(--bad); }
 
 /* Plan a trip: from, to and the day, then the trains between them. */
 .plan { display: flex; flex-direction: column; gap: 12px; }
