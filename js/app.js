@@ -2150,13 +2150,13 @@ function mergeTrains() {
 // The LIRR's and Metro-North's real trains, car by car (TrainTime's data,
 // through the relay, read every minute), drawn in place of the typical ones.
 let mtaConsists = new Map(); // "lirr:1068" -> { numbers, types }
-const MTA_MODELS = { M7: "m7", M9: "m9", M3: "m3", M3A: "m3", M7A: "m7a", M8: "m8", C3: "c3", SL: "shoreliner", SC: "charger", P32: "p32" };
+const MTA_MODELS = { M7: "m7", M9: "m9", M3: "m3", M3A: "m3", M7A: "m7a", M8: "m8", C3: "c3", SL: "shoreliner", SC: "charger", P32: "p32", BL20: "bl20", DEDM: "dedm" };
 function loadMtaConsists() {
   if (!RELAY || !(agencyShown("lirr") || agencyShown("mnr"))) return;
   fetch(`${RELAY.replace(/\/$/, "")}/mta-consists`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d?.trains) return;
     mtaConsists = new Map(Object.entries(d.trains).map(([k, cars]) => {
-      const types = cars.map(([, type]) => MTA_MODELS[type] || null);
+      const types = cars.map(([, type, loco]) => MTA_MODELS[type] || (loco ? "loco" : null));
       // A Shoreliner set's cab car: the end opposite its locomotive.
       if (types.includes("shoreliner")) {
         if (cars[0][2] && types[types.length - 1] === "shoreliner") types[types.length - 1] = "shorelinerCab";

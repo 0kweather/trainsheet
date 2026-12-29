@@ -3941,6 +3941,60 @@ export function gp40(c, { std = false, fans = 3 } = {}) {
   return s;
 }
 
+// --- Brookville BL20GH (Metro-North's 110-115 and Connecticut's 125-130,
+// 2008; rebuilt from 2019 with Cummins engines as BL20GHMs): a road switcher,
+// 59 ft 2 in over the couplers, 15 ft 4.5 in over the cab, 14 ft 6 in over
+// the hood, 9 ft 4 in truck wheelbase (The Diesel Shop's data sheet). From
+// photographs (Wikimedia Commons, 2022-26): a square nose box ahead of an
+// upright, wide cab with one side window, its roof edges chamfered; a narrow
+// hood, an intake high behind the cab, a bank of big black grilles along
+// the top of its rear half; walkways and handrails, a light sill.
+// Metro-North's: a royal blue nose and cab; a red line curving up the cab
+// side from the sill to run back under a blue band along the silver hood.
+// Connecticut's: black, red low along the nose and cab; behind the cab red,
+// then the CTrail mark, then black to the end; the logo over the number
+// under the cab window.
+export function bl20(c) {
+  const { L } = c, deck = 4.85, cabRoof = 15.38, hood = 14.5, cab0 = 6.4, cabEnd = 14.8, end = L - 3.0;
+  const no = Number(c.roadNumber), ct = no >= 125 && no <= 130;
+  const silver = "#b9bec5", blue = "#1f4596", base = ct ? CTRAIL.black : silver;
+  let s = pilot(1.2, 3.65) + pilot(1.2, 3.65, L);
+  s += path(poly([[18.4, 3.5], [L - 18.4, 3.5], [L - 18.4, 2.3], ["q", L - 18.4, 1.5, L - 19.2, 1.5], [19.2, 1.5], ["q", 18.4, 1.5, 18.4, 2.3]]), "currentColor", 0, 'opacity="0.82"');
+  for (const k of [-1, 1]) s += truck(L / 2 + k * 17, { wb: 9.33, d: 40, kind: "loco", top: 3.7 });
+  const frame = poly([[1.2, 3.7], [L - 1.2, 3.7], [L - 1.2, deck], [1.2, deck]]);
+  const cab = poly([[2.5, deck], [2.5, 10.3], ["q", 2.5, 10.7, 2.9, 10.7], [cab0, 10.7], [cab0 + 0.2, 14.2], [cab0 + 0.9, cabRoof], [cabEnd - 0.2, cabRoof], [cabEnd, 15.1], [cabEnd, deck]]);
+  const hoodD = poly([[cabEnd, deck], [cabEnd, hood], [end - 0.5, hood], [end, hood - 0.6], [end, deck]]);
+  s += path(frame, C.black) + rect(1.2, 4.35, L - 2.4, 0.5, ct ? "#d5d8dc" : "#cfcdc4");
+  // The hood.
+  const side = ct
+    ? rect(0, 0, L, 17, base) + rect(cabEnd, deck, 9, hood - deck, CTRAIL.red) + ctMark(17.2, 32.6, deck, hood)
+    : rect(0, 0, L, 17, base) + rect(cabEnd, 7.9, L, 2.0, blue) + rect(cabEnd, 7.35, L, 0.55, "#d4343a");
+  s += path(hoodD, base) + clipped(hoodD, side + rect(0, 13.75, L, 0.08, "rgba(0,0,0,0.35)"));
+  // Hood doors; the intake behind the cab and a louver by it; the grilles.
+  for (let x = cabEnd + 1.2; x < end - 3.2; x += 3.7) s += rect(x, deck + 0.3, 3.3, 5.0, "none", 0.4, 'rx="0.1"');
+  for (const [x, w] of [[16.2, 5.2], [26.8, 3.4]]) s += rect(x, 11.2, w, 2.4, "#17191c", 0.4) + slats(x, 11.2, w, 2.4, 0.36, "rgba(255,255,255,0.14)");
+  const g0 = 33.6, gw = (end - 0.9 - g0) / 5;
+  for (let k = 0; k < 5; k++) s += rect(g0 + k * gw, 10.5, gw - 0.3, 3.1, "#17191c", 0.4) + slats(g0 + k * gw, 10.5, gw - 0.3, 3.1, 0.36, "rgba(255,255,255,0.14)");
+  s += rect(22.5, hood - 0.05, 2.6, 0.55, C.steelDark, 0.4);
+  for (const x of [end - 14, end - 8.8, end - 3.6]) s += path(`M${x - 2.1} ${hood}Q${x} ${hood + 0.7} ${x + 2.1} ${hood}Z`, C.steelDark, 0.4);
+  // The nose and cab.
+  const front = ct ? rect(0, 0, cabEnd, 17, base) + rect(0, deck, cabEnd, 1.9, CTRAIL.red)
+    : rect(0, 0, cabEnd, 17, blue) + path(`M8.0 ${deck}Q9.6 7.6 ${cabEnd} 7.9L${cabEnd} ${deck}Z`, silver) +
+      path(`M7.6 ${deck}Q9.3 7.9 ${cabEnd} 7.9L${cabEnd} 7.35Q10.0 7.2 8.3 ${deck}Z`, "#d4343a");
+  s += path(cab, ct ? base : blue) + clipped(cab, front + rect(cab0, 14.2, 9, 0.08, "rgba(255,255,255,0.3)") +
+    path(poly([[cab0 + 0.1, 11.3], [cab0 + 0.25, 13.8], [cab0 + 0.75, 13.8], [cab0 + 0.6, 11.3]]), C.glass) + win(8.0, 11.0, 1.7, 2.8, 0.25) + win(11.3, 11.0, 2.5, 2.6, 0.2));
+  s += line(cab0, deck, cab0, 10.7, "rgba(0,0,0,0.35)", 0.6);
+  if (ct) s += badge(c, 11.6, 9.7, 0.75, { dark: true, logo: "ctrail" });
+  else s += badge(c, 4.5, 8.6, 1.1, { logo: "mta-inverse" });
+  if (c.roadNumber) s += goLetters(c, 12.0, ct ? 8.2 : 9.4, 1.5, c.roadNumber, "#f4f5f6", { weight: 700 });
+  s += outlineOf(hoodD) + outlineOf(cab) + outlineOf(frame);
+  // Handrails along the walkway and round the ends.
+  const rail = [[cabEnd + 0.4, deck + 3.1, L - 1.8, deck + 3.1], [1.6, deck, 1.6, deck + 3.1], [1.6, deck + 3.1, 2.5, deck + 3.1], [L - 1.8, deck, L - 1.8, deck + 3.1]];
+  for (let x = cabEnd + 1; x < L - 3; x += 6.0) rail.push([x, deck, x, deck + 3.1]);
+  s += lines(rail, ct ? "#e9ecef" : "currentColor", 0.6);
+  return s;
+}
+
 // --- MotivePower MP32PH-Q (SunRail 100-110, 2013-17): MARC's GP40WH-2s
 // rebuilt on their GP40 frames. The narrow long hood stays, with walkways
 // and handrails along it, but a full-width MPXpress cab replaces the old
@@ -4448,6 +4502,27 @@ export const crrcBilevelCab = (c) => bilevel(c, { ...CRRC,
   } });
 
 
+// ===================== Unknown equipment =====================
+// A car or locomotive whose model isn't known: gray and plain, with no
+// railroad's paint and no particular model's shape.
+const PLAIN = "#b9bec4";
+export function plainCar(c) {
+  const { L } = c, sill = 4.05, d = bodyOutline(1, L - 1, sill, 13, { endR: 1.4 });
+  let s = underframe(19, L - 19, sill, { boxes: 3 });
+  for (const k of [-1, 1]) s += truck(L / 2 + k * 29.75, { top: sill });
+  s += path(d, PLAIN) + clipped(d, rect(0, 0, L, 14, PLAIN));
+  for (const x of [1.8, L - 4.4]) s += door(x, sill + 0.15, 2.6, 7.2);
+  for (let k = 0; k < 10; k++) s += win(8.2 + k * 7, 7.6, 5, 2.4, 0.3);
+  return s + outlineOf(d) + carEnds(c);
+}
+export const plainLoco = (c) => cabUnit(c, {
+  base: PLAIN, roof: 14.5, sill: 4.5,
+  nose: [[2.2, 4.5], [1.5, 5.3], [1.6, 9.4], [4.6, 13.4], ["q", 5.2, 14.5, 6.6, 14.5]],
+  glass: [[[2.4, 9.8], [4.6, 12.8], [5.4, 12.8], [5.4, 9.8]]], sideWin: [[6.4, 10.2, 2.6, 2.3]], doors: [[10.4, 2.1, 4.9, 12.7]],
+  grilles: [[c.L - 16, 9.4, 13, 3.2, 0.36]], tank: [21, c.L - 21, 1.5],
+  trucks: { centers: c.L - 26, wb: 9, d: 40 }, badge: null,
+});
+
 // ===================== Registry =====================
 // Type key -> { draw, len (ft over couplers, or a function of the railroad),
 // oneEnd (single cab, mirrored when it runs at the back of a train), variant
@@ -4477,6 +4552,9 @@ export const MODELS = {
   gp40: M(gp40, 64, true),
   gp40h: M(gp40, 64, true),                       // CT Rail's GP40-3Hs, drawn on the GP40MC
   mp32: M(mp32, 65, true),
+  bl20: M(bl20, 59.17, true),
+  dedm: M(de30ac, 75, true),
+  loco: M(plainLoco, 65, true),
   f59ph: M(f59ph, 58.17, true),
   sd70mach: M(sd70mach, 74.25, true),
   sd70mac: M(sd70mach, 74, true),                // the Alaska Railroad's, drawn on the SD70MACH
@@ -4591,5 +4669,6 @@ export const MODELS = {
   renaissanceSleeper: M(renaissanceSleeper, 75.5),
   renaissanceDiner: M(renaissanceDiner, 75.5),
   autorack: M(autorack, 89),
-  coach: M((c) => (c.route === "Piedmont" ? ncdotCoach(c) : amfleet1(c)), (ag) => 85.33),
+  coach: M(ncdotCoach, 85.33),                    // the Piedmont's
+  unknown: M(plainCar, 85),
 };
