@@ -1406,21 +1406,6 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .mp-text span:empty { display: none; }
 .mp-go { color: var(--faint); font-size: var(--fs-lg); line-height: 1; }
 
-/* Search stays in reach while Browse is tucked away. The button focuses
- * the same field and uses the same results as the keyboard shortcut. */
-#map-search { display: none; }
-@media (min-width: 721px) {
-  body.has-tabs.panel-away #map-search {
-    position: fixed; top: 12px; left: 86px; z-index: 2; width: 340px; height: 48px;
-    display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: var(--r-card);
-    background: var(--panel); color: var(--muted); font-size: var(--fs-md); letter-spacing: -0.015em;
-    border: 0.5px solid var(--glass-edge); box-shadow: var(--shadow);
-    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
-  #map-search kbd { margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-xs); font: inherit; font-size: var(--fs-sm); }
-  #map-search:hover span { color: var(--text); }
-}
-
 /* ---------- The panel put away (computers) ----------
  * The page you're on chosen again, or a tap on the map itself, slides the
  * panel away under the rail, leaving the map and the rail (app.js). */

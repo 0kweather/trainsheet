@@ -151,7 +151,7 @@ Northstar (Minneapolis) ended rail service; its route is now a bus, so it isn't 
 - **Stations sit on the track** too: each is drawn at the nearest point on its railroad's track within 400 m. Terminals like Boston South Station, whose tracks end short of the building, sit at the end of the platforms.
 - **Main line only.** Yard tracks, sidings and spurs are left out (from both the passenger network and the basemap), so big terminals don't turn into a tangle.
 - Trains are arrows pointing the way they're headed. Zoomed out, they're unlabeled so the map stays readable; names appear once you zoom in, and labels that would overlap are hidden instead of piling up.
-- Search by train number, line, or city. On a computer, click the map search field or press `/`. Exact train numbers and direct station matches appear before partial results. Click a train for its status, next stop, speed and full stop list. The URL updates so you can share a specific train.
+- Search by train number, line, or city. On a computer, open Browse or press `/`. Exact train numbers and direct station matches appear before partial results. Click a train for its status, next stop, speed and full stop list. The URL updates so you can share a specific train.
 - Country pins show scheduled trains for the current hour from each railroad’s local timetable. “Live feeds available” means at least one railroad has live coverage. The count itself comes from the timetable.
 - Toggle railroads on or off and filter to intercity or commuter.
 

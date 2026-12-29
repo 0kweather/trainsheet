@@ -214,7 +214,7 @@ export function overview(opts) {
   // The map's own buttons (zoom, scale, credits) as [x, y, w, h] in el's frame.
   function controls(el) {
     const box = el.getBoundingClientRect();
-    return [...map.getContainer().querySelectorAll(".maplibregl-ctrl"), document.getElementById("map-search")].filter(Boolean).map((c) => {
+    return [...map.getContainer().querySelectorAll(".maplibregl-ctrl")].map((c) => {
       const r = c.getBoundingClientRect();
       return [r.left - box.left, r.top - box.top, r.width, r.height];
     }).filter((r) => r[2] && r[3]);

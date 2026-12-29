@@ -2818,7 +2818,6 @@ function putPanelAway(away = true, { boot = false } = {}) {
   document.body.classList.toggle("panel-away", away);
   $("panel").inert = away;
   if (away) toggleMenu(false);
-  ov?.update({}); // keep the pins clear of the floating search button
   syncLivePanel();
   syncMapPadding(!boot);
 }
@@ -7058,7 +7057,6 @@ function focusSearch() {
   $("search").focus();
   $("search").select();
 }
-on("map-search", "click", focusSearch);
 on("search", "focus", () => { if (isPhone) setSheet("expanded"); });
 on("search", "keydown", (e) => {
   if (e.key === "Enter") {
@@ -7068,7 +7066,7 @@ on("search", "keydown", (e) => {
   if (e.key === "Escape") {
     if (!state.query && !isPhone && document.body.classList.contains("has-tabs")) {
       putPanelAway(true);
-      $("map-search")?.focus();
+      $("tabbar").querySelector('[data-tab="browse"]')?.focus();
       return;
     }
     e.target.value = "";
