@@ -3378,7 +3378,7 @@ function trainFacts(t) {
     const km = unitsOf(t.agency) === "km", v = Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph);
     speed = `<span class="ft-speed"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-label="${T("Speed")}"><path d="M2.8 15a8 8 0 1 1 14.4 0M10 11l4-5"/></svg>${v} ${km ? "km/h" : T("mph")}</span>`;
   }
-  const note = t.estimated ? `${T("Estimated from predicted times")} · ${fmtAgo(t.updated)}` : `${T("GPS")} · ${fmtAgo(t.updated)}`;
+  const note = t.estimated ? `${T("No GPS")} · ${fmtAgo(t.updated)}` : `${T("GPS")} · ${fmtAgo(t.updated)}`;
   const seen = t.reported ? T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }) : "";
   return [summary, `<div class="train-status">
     <div class="train-report">${speed}<span class="ft-note">${t.estimated ? "" : SIGNAL_ICON}${esc(note)}</span>${statusSpan(t, "pill")}</div>
@@ -4253,31 +4253,29 @@ function trainStops(t) {
     ${expanded ? T("Upcoming") : T("All {n} stops", { n: t.stops.length })}
     <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </button>` : "";
-  // Only compare the timetable with predictions when we have both.
-  const scheduled = t.stops.some((s) => s.scheduled);
+  // Two kinds of time: Live, the railroad's own, and Estimated, Trainsheet's
+  // from the train's past trips. A train with no live times has the one
+  // column, Estimated: from its past trips, or else its timetable.
   const predicted = t.statusText !== "Scheduled" && t.stops.some((s) =>
     s.time && (!t.estimated || t.delayMin != null || !s.scheduled || Date.parse(s.time) !== Date.parse(s.scheduled)));
-  const two = scheduled && predicted;
-  const label = predicted ? (t.estimated ? T("Estimated") : T("Live")) : T("Scheduled");
+  const two = predicted && Boolean(likely?.size);
   const rows = t.stops.map((s, i) => {
     if (!expanded && i < earlier) return "";
-    const late = Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) >= LATE_MIN;
-    const times = `${two ? `<span class="time scheduled">${esc(fmtTime(s.scheduled, s.tz)) || "—"}</span>` : ""}
-      <span class="time current">${esc(fmtTime(two ? s.time : s.time || s.scheduled, s.tz)) || "—"}</span>`;
+    const guess = likely?.get(s.key);
+    const guessAt = guess && estimatedAt(s, guess.min, i === t.stops.length - 1);
+    const guessLate = Boolean(guess) && lateText(guess.min).cls !== "good";
+    const late = predicted ? Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) >= LATE_MIN : guessLate;
+    const main = predicted ? s.time : guessAt || s.time || s.scheduled;
+    const times = `<span class="time current">${esc(fmtTime(main, s.tz)) || "—"}</span>${two
+      ? `<span class="time estimated${guessLate ? " late" : ""}">${guessAt ? esc(fmtTime(guessAt, s.tz)) : s.status === "past" ? "" : "—"}</span>` : ""}`;
     // Each stop opens its station's page ("back" returns to this train).
     const sid = s.key && state.stationOfKey?.get(s.key);
     const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
-    // Under its name, when Trainsheet's own guess from the train's past
-    // trips differs from the railroad's time at the right: the time it
-    // is likely to get there ("likely 4:27 AM"), a clock time beside a
-    // clock time. ("Likely 10 min late" under a stop marked 4:17 left
-    // the reader to wonder which of the two the 4:17 was.)
-    const guess = likely?.get(s.key);
-    const name = guess ? `${esc(s.name)}<small class="likely ${lateText(guess.min).cls}" title="${esc(T("From this train's past trips. The time on the right is the railroad's."))}">${esc(likelyAt(s, guess.min))}</small>` : esc(s.name);
-    return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${late ? " delayed" : ""}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${name}</span>${times}</li>`;
+    return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${late ? " delayed" : ""}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(s.name)}</span>${times}</li>`;
   }).join("");
+  const estimatedHead = `<span title="${esc(likely?.size ? T("From this train's past trips") : T("From the railroad's timetable"))}">${T("Estimated")}</span>`;
   const board = `<div class="stops-scroll train-board${two ? " two-times" : ""}">
-    <div class="board-head"><span>${T("Station")}</span>${two ? `<span>${T("Scheduled")}</span>` : ""}<span>${label}</span></div>
+    <div class="board-head"><span>${T("Station")}</span>${predicted ? `<span>${T("Live")}</span>` : ""}${two || !predicted ? estimatedHead : ""}</div>
     <ol class="stops${dest >= 0 ? " tracked-leg" : ""}" style="--line-color:${dest >= 0 ? esc(lineColor) : "var(--accent)"}">${rows}</ol>
   </div>`;
   return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board, toggle);
@@ -4407,7 +4405,7 @@ function onBoard(c) {
   if (!has.length) return "";
   const title = T(c.typical ? "Usually on board" : "On board");
   return `<section class="on-board" aria-label="${title}">
-    <h3 class="on-board-title">${title}</h3>
+    <h3 class="section-title">${title}</h3>
     <ul class="chips">${has.map(([id, label]) => `<li class="amenity"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${AMENITY_ICON[id]}</svg><span>${T(label)}</span></li>`).join("")}</ul>
   </section>`;
 }
@@ -4503,17 +4501,15 @@ function usualDelay(agency, number, key) {
   if (!vals || vals.length < DELAY_MIN_TRIPS) return null;
   return { median: Math.round(weightedMedian(vals.map((v) => [v, 1]))), within: vals.filter((d) => d <= ON_TIME_MIN).length, n: vals.length };
 }
-// A stop's likely time, for its row in a train's stops: the timetable's time
-// and the minutes late it's likely to be, as a time ("likely 4:27 AM"); on
-// time, just that.
-function likelyAt(s, min) {
+// A stop's estimated time: the timetable's, and the minutes late the train is
+// likely to be. It may reach its last stop early, but doesn't leave one early.
+function estimatedAt(s, min, last) {
   const sched = Date.parse(s.scheduled || s.time);
-  if (lateText(min).cls === "good" || !Number.isFinite(sched)) return likelyText(min);
-  return T("likely {time}", { time: fmtTime(new Date(sched + min * 60000).toISOString(), s.tz) });
+  return Number.isFinite(sched) ? new Date(sched + (last ? min : Math.max(0, min)) * 60000).toISOString() : null;
 }
 // now: how late it is, where that's said beside it. Late now and on time
 // there reads as a contradiction unless it says the train makes it up.
-const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("likely back on time") : T("likely on time")) : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
+const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("estimated back on time") : T("estimated on time")) : T("estimated {late}", { late: lateText(min).text.toLowerCase() }));
 const usualText = (u) => `${lateText(u.median).cls === "good" ? T("Usually on time") : T("Usually {late}", { late: lateText(u.median).text.toLowerCase() })} · ${T("within {n} min on {k} of {m} trips", { n: ON_TIME_MIN, k: u.within, m: u.n })}`;
 // The stop a train's guess is about: the one it's tracked to, else its last.
 const guessStop = (t) => {
@@ -4524,7 +4520,7 @@ function likelyLine(t) {
   const stop = guessStop(t), guess = stop && likelyDelays(t)?.get(stop.key);
   if (!guess) return "";
   const text = guess.usual ? usualText(usualDelay(t.agency, t.number, stop.key)) : likelyText(guess.min, t.delayMin);
-  return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("from {n} past trips", { n: guess.n }))}`}</p>`;
+  return `<p class="likely-note"><span class="likely ${lateText(guess.min).cls}">${esc(guess.usual ? text : text.charAt(0).toUpperCase() + text.slice(1))}</span> ${esc(T("at {place}", { place: stop.name }))}${guess.usual ? "" : ` · ${esc(T("{n} past trips", { n: guess.n }))}`}</p>`;
 }
 
 const HISTORY_DAYS = 14;
@@ -4539,29 +4535,30 @@ function historySection(t) {
   const onTime = list.filter((r) => r.delay <= ON_TIME_MIN).length;
   const dayLabel = (day) => dateFormat({ month: "short", day: "numeric" }).format(new Date(`${day}T12:00:00`));
   // Bars to one scale (at least an hour tall, so a quiet fortnight looks quiet).
-  const W = 300, H = 92, top = 8, base = 72, max = Math.max(60, ...late);
+  // The 10 minute mark is named in a margin at the right, clear of the bars.
+  const W = 338, H = 92, plot = W - 40, top = 8, base = 72, max = Math.max(60, ...late);
   const y = (min) => base - ((base - top) * Math.min(min, max)) / max;
-  const slot = W / list.length, bw = Math.max(4, Math.min(16, slot * 0.66));
+  const slot = plot / list.length, bw = Math.max(4, Math.min(16, slot * 0.66));
   const color = (d) => `var(--${d <= ON_TIME_MIN ? "good" : d <= 30 ? "warn" : "bad"})`;
   const bars = list.map((r, i) => {
     const d = Math.max(0, r.delay), h = Math.max(1.5, base - y(d));
     return `<rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${color(d)}"><title>${esc(`${dayLabel(r.day)}: ${lateText(r.delay).text}`)}</title></rect>`;
   }).join("");
   const svg = `<svg class="history-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T("How late it reached {place} on each of the last {n} trips", { place: list[list.length - 1].dest, n: list.length }))}">
-    <line x1="0" x2="${W}" y1="${y(ON_TIME_MIN).toFixed(1)}" y2="${y(ON_TIME_MIN).toFixed(1)}" class="hc-mark"/>
-    <text x="${W}" y="${(y(ON_TIME_MIN) - 3).toFixed(1)}" text-anchor="end" class="hc-label">${esc(T("{n} min", { n: ON_TIME_MIN }))}</text>
-    <line x1="0" x2="${W}" y1="${base}" y2="${base}" class="hc-base"/>
+    <line x1="0" x2="${plot}" y1="${y(ON_TIME_MIN).toFixed(1)}" y2="${y(ON_TIME_MIN).toFixed(1)}" class="hc-mark"/>
+    <text x="${W}" y="${(y(ON_TIME_MIN) + 3).toFixed(1)}" text-anchor="end" class="hc-label">${esc(T("{n} min", { n: ON_TIME_MIN }))}</text>
+    <line x1="0" x2="${plot}" y1="${base}" y2="${base}" class="hc-base"/>
     ${bars}
     <text x="0" y="${H - 4}" class="hc-label">${esc(dayLabel(list[0].day))}</text>
-    <text x="${W}" y="${H - 4}" text-anchor="end" class="hc-label">${esc(dayLabel(list[list.length - 1].day))}</text>
+    <text x="${plot}" y="${H - 4}" text-anchor="end" class="hc-label">${esc(dayLabel(list[list.length - 1].day))}</text>
   </svg>`;
   const tiles = `<div class="rr-stats">
     ${statTile(`${onTime}/${list.length}`, T("within {n} min", { n: ON_TIME_MIN }), onTime >= list.length * 0.8 ? "good" : "warn")}
     ${statTile(median, T("median min late"))}
     ${statTile(Math.max(0, worst.delay), T("worst, {day}", { day: dayLabel(worst.day) }), worst.delay > 30 ? "bad" : worst.delay > ON_TIME_MIN ? "warn" : "good")}
   </div>`;
-  return rrSection("history", T("Track record"), null, `${tiles}${svg}
-    <p class="estimate-note">${esc(T("How late it reached {place} on its last {n} trips, as recorded by Trainsheet.", { place: list[list.length - 1].dest, n: list.length }))}</p>`);
+  return rrSection("history", T("Track record"), null, `<div class="history">${tiles}${svg}
+    <p class="history-note">${esc(T("How late it reached {place} on its last {n} trips, as recorded by Trainsheet.", { place: list[list.length - 1].dest, n: list.length }))}</p></div>`);
 }
 
 // ---------- Train models ----------
