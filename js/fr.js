@@ -130,8 +130,6 @@ export default {
   "Train {n}": "Train {n}",
   "Station": "Gare",
   "Next stop": "Prochain arrêt",
-  "seen {ago}": "vu {ago}",
-  "Left {place}": "Parti de {place}",
   "Next": "Prochain",
   "Next:": "Prochain arrêt :",
   "Speed": "Vitesse",
