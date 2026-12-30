@@ -4232,7 +4232,30 @@ function renderDetail() {
     strip.scrollLeft = stripScroll.get(t.id) || 0;
     bindConsistIndicator(strip);
   }
+  const status = trainStatus(t).text;
+  setPane($("train-bar"), `<strong>${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}</strong>${status ? `<span class="tb-status">${esc(status)}</span>` : ""}`);
+  syncTrainBar();
 }
+
+// A train's header collapses into the Back bar as it scrolls away: its name
+// takes the place of Back's label once the title has gone under the bar, and
+// its status joins it once the live row has. The route, next stop, Track and
+// the live row fade out just before they reach the bar, never cut in half by it.
+const BAR_FADE_PX = 28;
+function syncTrainBar() {
+  const el = $("train-detail"), title = el.querySelector(".train-hero .hero-title");
+  if (!title) return;
+  const top = el.getBoundingClientRect().top;
+  for (const row of el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")) {
+    const seen = Math.min(1, Math.max(0, (row.getBoundingClientRect().top - top) / BAR_FADE_PX));
+    row.style.opacity = seen < 1 ? seen : "";
+  }
+  const report = el.querySelector(".train-report");
+  const view = $("view-train");
+  view.toggleAttribute("data-bar-title", title.getBoundingClientRect().bottom <= top);
+  view.toggleAttribute("data-bar-status", Boolean(report) && report.getBoundingClientRect().top <= top);
+}
+$("train-detail").addEventListener("scroll", syncTrainBar, { passive: true });
 
 // Pick the higher-contrast foreground using relative luminance (sRGB).
 function trainInk(color) {

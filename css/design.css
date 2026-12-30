@@ -655,6 +655,20 @@ kbd {
 #view-train:has(.train-hero) .back { color: var(--train-ink); }
 #view-train:has(.train-hero) .detail-top .icon-btn { color: var(--train-ink); background: var(--brand-fill); }
 #view-train:has(.train-hero) .detail-top .icon-btn[aria-pressed="true"] { color: var(--brand-deep); background: var(--train-ink); }
+/* Scrolled, the bar says which train this is and how it's doing (app.js,
+   syncTrainBar): beside the chevron, in place of Back's label. */
+.train-bar { display: none; flex: 1; min-width: 0; margin-right: 10px; line-height: 1.2; color: var(--train-ink); }
+.train-bar > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.train-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
+.train-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
+.train-bar .tb-status { display: none; font-size: var(--fs-xs); font-weight: 500; }
+#view-train[data-bar-title]:has(.train-hero) .train-bar { display: block; animation: bar-in var(--t-mid) ease both; }
+#view-train[data-bar-status]:has(.train-hero) .tb-status { display: block; animation: bar-in var(--t-mid) ease both; }
+#view-train[data-bar-title]:has(.train-hero) .back { flex: none; }
+/* (still read out: Back keeps its name) */
+#view-train[data-bar-title]:has(.train-hero) .back span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+@keyframes bar-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .train-bar, .train-bar .tb-status { animation: none !important; } }
 #train-detail:has(> .train-hero) {
   --board-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
   /* Keep the scrolling header flush with the fixed Back bar at the top. */
