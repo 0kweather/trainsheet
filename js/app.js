@@ -4206,21 +4206,18 @@ function renderDetail() {
   const a = AGENCIES[t.agency];
   // Use the operator's color even when the line has its own.
   const style = $("panel").style;
-  const ink = trainInk(a.color);
-  style.setProperty("--train-brand", a.color);
-  style.setProperty("--train-ink", ink);
-  style.setProperty("--train-base", ink === "#fff" ? "#000" : "#fff");
+  style.setProperty("--train-brand", mutedColor(a.color));
   const keepScroll = el.scrollTop;
   el.dataset.train = t.id;
   const link = t.route && !singleLine(t.agency)
     ? `data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}"`
     : `data-railroad="${t.agency}"`;
   const hero = `<div class="hero train-hero">
-      <div class="train-id">
+      <div class="train-head"><div class="train-id">
         <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2><button type="button" class="hero-link" ${link}>${escTitle(trainTitle(t))}</button></h2></div>
         ${trainTitle(t) !== a.name ? `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(t.agency)}${esc(a.short || a.name)}</span></button>` : ""}
       </div>
-      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
+      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}</div>
       ${consistSection(t)}
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
@@ -4232,15 +4229,53 @@ function renderDetail() {
     strip.scrollLeft = stripScroll.get(t.id) || 0;
     bindConsistIndicator(strip);
   }
+  setPane($("train-bar"), `<strong>${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}</strong>${statusSpan(t, "status")}`);
+  syncTrainBar();
 }
 
-// Pick the higher-contrast foreground using relative luminance (sRGB).
-function trainInk(color) {
+// A train's header collapses into the Back bar as it scrolls away. Its name
+// takes the place of Back's label once the title has gone under the bar; once
+// the railroad's color has too, the bar turns plain (design.css) and the
+// train's status joins its name. The route, next stop, Track and the live row
+// fade out just before they reach the bar, never cut in half by it.
+const ROW_FADE_PX = 28, BAR_FADE_PX = 14;
+function syncTrainBar() {
+  const el = $("train-detail"), title = el.querySelector(".train-hero .hero-title");
+  if (!title) return;
+  // Read everything, then write.
+  const top = el.getBoundingClientRect().top;
+  const gone = (node) => node.getBoundingClientRect().bottom <= top + 0.5;
+  const rows = [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
+    .map((row) => [row, (row.getBoundingClientRect().top - top) / ROW_FADE_PX]);
+  const named = gone(title), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
+  const plain = !gone(el.querySelector(".train-head")) ? null
+    : gone(el.querySelector(".train-next")) && !gone(el.querySelector(".train-status")) ? "live" : "page";
+  for (const [row, seen] of rows) row.style.opacity = seen < 1 ? Math.max(0, seen) : "";
+  el.style.setProperty("--bar-fade", `${fade}px`);
+  const view = $("view-train");
+  view.toggleAttribute("data-bar-title", named);
+  if (plain) view.dataset.barPlain = plain;
+  else delete view.dataset.barPlain;
+}
+$("train-detail").addEventListener("scroll", syncTrainBar, { passive: true });
+
+// A railroad's color, muted for the top of its trains' pages: half as vivid
+// (OKLCH chroma) and between two dark lightnesses, so white text reads on
+// every railroad's, the bright yellows' too.
+function mutedColor(color) {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = parseInt(color.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = Math.min(0.45, Math.max(0.36, 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s));
+  const A = (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) / 2;
+  const B = (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s) / 2;
+  const [x, y, z] = [L + 0.3963377774 * A + 0.2158037573 * B, L - 0.1055613458 * A - 0.0638541728 * B, L - 0.0894841775 * A - 1.291485548 * B].map((v) => v ** 3);
+  return "#" + [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z]
+    .map((c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))).toString(16).padStart(2, "0")).join("");
 }
 
 function trainStops(t) {
