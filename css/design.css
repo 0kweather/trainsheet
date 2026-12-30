@@ -642,7 +642,11 @@ kbd {
 
 /* The railroad's color behind the train is one flat color, from the Back
    bar to the next stop: no gradients. (--brand-deep is for text on ink.)
-   The navigation stays in place while the rest of the train scrolls.
+   The navigation stays in place while the rest of the train scrolls. Once
+   the color has scrolled away under it, the bar lets go of it too, all at
+   once ([data-bar-plain], app.js, syncTrainBar): it takes the color of what
+   is under it, the live row's and then the page's, and its buttons are as
+   on any other page.
    Station, line and car pages share the same panel and navigation. */
 .panel:has(#view-train:not([hidden]) .train-hero) {
   --brand-rule: color-mix(in srgb, var(--train-ink) 22%, transparent);
@@ -650,16 +654,39 @@ kbd {
   --brand-deep: color-mix(in srgb, var(--train-brand) 80%, var(--train-base));
 }
 .panel:has(#view-train:not([hidden]) .train-hero) .sheet-handle,
-#view-train:has(.train-hero) { background: var(--train-brand); }
-.panel:has(#view-train:not([hidden]) .train-hero) .sheet-handle::after { background: var(--train-ink); }
-#view-train:has(.train-hero) .back { color: var(--train-ink); }
-#view-train:has(.train-hero) .detail-top .icon-btn { color: var(--train-ink); background: var(--brand-fill); }
-#view-train:has(.train-hero) .detail-top .icon-btn[aria-pressed="true"] { color: var(--brand-deep); background: var(--train-ink); }
+#view-train:has(.train-hero) {
+  background: var(--train-brand); transition: background-color var(--t-mid) ease;
+}
+.panel:has(#view-train[data-bar-plain]:not([hidden]) .train-hero) :is(.sheet-handle, #view-train) { background: var(--group); }
+.panel:has(#view-train[data-bar-plain="live"]:not([hidden]) .train-hero) :is(.sheet-handle, #view-train) { background: var(--bg); }
+.panel:has(#view-train:not([hidden], [data-bar-plain]) .train-hero) .sheet-handle::after { background: var(--train-ink); }
+#view-train:has(.train-hero) :is(.back, .detail-top .icon-btn) { transition: color var(--t-mid) ease, background-color var(--t-mid) ease; }
+#view-train:not([data-bar-plain]):has(.train-hero) .back { color: var(--train-ink); }
+#view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn { color: var(--train-ink); background: var(--brand-fill); }
+#view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn[aria-pressed="true"] { color: var(--brand-deep); background: var(--train-ink); }
+/* Scrolled, the bar says which train this is and how it's doing (app.js,
+   syncTrainBar): beside the chevron, in place of Back's label. */
+.train-bar { display: none; flex: 1; min-width: 0; margin-right: 10px; line-height: 1.2; color: var(--train-ink); transition: color var(--t-mid) ease; }
+[data-bar-plain] .train-bar { color: var(--text); }
+.train-bar > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.train-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
+.train-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
+.train-bar .status { display: none; }
+#view-train[data-bar-title]:has(.train-hero) .train-bar { display: block; animation: bar-in var(--t-mid) ease both; }
+#view-train[data-bar-plain]:has(.train-hero) .train-bar .status { display: block; animation: bar-in var(--t-mid) ease both; }
+#view-train[data-bar-title]:has(.train-hero) .back { flex: none; }
+/* (still read out: Back keeps its name) */
+#view-train[data-bar-title]:has(.train-hero) .back span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+@keyframes bar-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .train-bar, .train-bar .status { animation: none !important; } }
 #train-detail:has(> .train-hero) {
   --board-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
   /* Keep the scrolling header flush with the fixed Back bar at the top. */
   overscroll-behavior-y: none;
-  background: var(--group); padding-top: 0; mask-image: none; -webkit-mask-image: none;
+  background: var(--group); padding-top: 0;
+  /* Scrolled, what goes under the bar softens over its last few pixels. */
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--bar-fade, 0px));
+  mask-image: linear-gradient(transparent, #000 var(--bar-fade, 0px));
 }
 .train-hero, .train-next {
   margin: 0 calc(-1 * var(--s4)); padding-inline: var(--s4); color: var(--train-ink);
