@@ -4221,11 +4221,11 @@ function drawDetail() {
     ? `data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}"`
     : `data-railroad="${t.agency}"`;
   const hero = `<div class="hero train-hero">
-      <div class="train-head"><div class="train-id">
+      <div class="train-id">
         <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2><button type="button" class="hero-link" ${link}>${escTitle(trainTitle(t))}</button></h2></div>
         ${trainTitle(t) !== a.name ? `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(t.agency)}${esc(a.short || a.name)}</span></button>` : ""}
       </div>
-      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}</div>
+      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
       ${consistSection(t)}
     </div>`;
   const opened = pageKeys.get(el) !== `train:${t.id}`;
@@ -4263,8 +4263,8 @@ function syncPageBar() {
   const named = Boolean(title) && goneUnder(title, top), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
   const rows = !train ? [] : [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
     .map((row) => [row, (row.getBoundingClientRect().top - top) / ROW_FADE_PX]);
-  const plain = !train || !goneUnder(el.querySelector(".train-head"), top) ? null
-    : goneUnder(el.querySelector(".train-next"), top) && !goneUnder(el.querySelector(".train-status"), top) ? "live" : "page";
+  const plain = !train || !goneUnder(el.querySelector(".train-next"), top) ? null
+    : goneUnder(el.querySelector(".train-status"), top) ? "page" : "live";
   for (const [row, seen] of rows) row.style.opacity = seen < 1 ? Math.max(0, seen) : "";
   el.style.setProperty("--bar-fade", `${fade}px`);
   view.toggleAttribute("data-bar-title", named);
@@ -4278,7 +4278,7 @@ function syncListBar() {
 }
 $("agencies").addEventListener("scroll", syncListBar, { passive: true });
 
-// A railroad's color, muted for the top of its trains' pages: half as vivid
+// A railroad's color, muted for the header of its trains' pages: half as vivid
 // (OKLCH chroma) and between two dark lightnesses, so white text reads on
 // every railroad's, the bright yellows' too.
 function mutedColor(color) {
