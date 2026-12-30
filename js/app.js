@@ -4260,10 +4260,9 @@ function trainStops(t) {
   // Keep the last station in view when it anchors the tracked portion.
   const earlier = Math.max(0, dest >= 0 ? from : ahead);
   const expanded = pastOpen.has(t.id);
-  const toggle = earlier ? `<button type="button" class="link-btn earlier" data-fold-past aria-expanded="${expanded}">
-    ${expanded ? T("Upcoming") : T("All {n} stops", { n: t.stops.length })}
-    <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </button>` : "";
+  // The stops already passed fold into the list's first row.
+  const fold = earlier ? `<button type="button" class="earlier" data-fold-past aria-expanded="${expanded}">${
+    expanded ? T("Hide earlier stops") : Tn(earlier, "Show {n} earlier stop", "Show {n} earlier stops")}</button>` : "";
   // Two kinds of time: Live, the railroad's own, and Estimated, Trainsheet's
   // from the train's past trips. A train with no live times has the one
   // column, Estimated: from its past trips, or else its timetable.
@@ -4287,9 +4286,9 @@ function trainStops(t) {
   const estimatedHead = `<span title="${esc(likely?.size ? T("From this train's past trips") : T("From the railroad's timetable"))}">${T("Estimated")}</span>`;
   const board = `<div class="stops-scroll train-board${two ? " two-times" : ""}">
     <div class="board-head"><span>${T("Station")}</span>${predicted ? `<span>${T("Live")}</span>` : ""}${two || !predicted ? estimatedHead : ""}</div>
-    <ol class="stops${dest >= 0 ? " tracked-leg" : ""}" style="--line-color:${dest >= 0 ? esc(lineColor) : "var(--accent)"}">${rows}</ol>
+    ${fold}<ol class="stops${dest >= 0 ? " tracked-leg" : ""}" style="--line-color:${dest >= 0 ? esc(lineColor) : "var(--accent)"}">${rows}</ol>
   </div>`;
-  return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board, toggle);
+  return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board);
 }
 
 // The train's number flips into its plate character by character, like a
@@ -5246,13 +5245,13 @@ function frameBounds(b, maxZoom) {
 
 // A page section under a heading that folds it away (with its count, so a
 // folded section still says something).
-function rrSection(key, title, count, body, action = "") {
+function rrSection(key, title, count, body) {
   const open = !state.rrCollapsed.has(key);
   return `<section class="rr-sec${open ? "" : " collapsed"}">
     <h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="${key}" aria-expanded="${open}">
       ${esc(title)}${count == null ? "" : ` <span class="rr-count">${count}</span>`}
       <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>${open ? action : ""}</h3>
+    </button></h3>
     ${open ? body : ""}
   </section>`;
 }

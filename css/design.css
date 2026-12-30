@@ -1200,9 +1200,6 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 
 /* The timetable uses the same time columns for the labels and the stops. */
 #train-detail > .rr-sec:has([data-rr-section="stops"]) { border-top: none; }
-.section-title:has(.earlier) { display: flex; align-items: center; justify-content: space-between; }
-.section-title .earlier { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-base); font-weight: 500; color: var(--board-accent); }
-.earlier[aria-expanded="true"] svg { transform: rotate(180deg); }
 .train-board {
   --times: minmax(0, 1fr) 82px;
   margin-inline: calc(-1 * var(--s4)); padding: 0; border-radius: 0;
@@ -1214,6 +1211,14 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 }
 .board-head { padding-block: 2px 8px; border-bottom: .5px solid var(--line); font-size: var(--fs-xs); color: var(--muted); }
 .board-head > :first-child, .train-board li > span:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+/* The passed stops' row, first in the list, in line with the stations' names. */
+.train-board .earlier {
+  display: block; width: 100%; min-height: 41px; margin: 0; padding: 0 var(--s4) 0 calc(var(--s4) + 22px);
+  border: 0; border-bottom: .5px solid var(--line); background: none; color: var(--muted);
+  font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left; cursor: pointer;
+}
+.train-board .earlier:hover { color: var(--text); }
+.train-board .earlier:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .train-board .stops { margin: 0; }
 .train-board .stops li { min-height: 41px; box-sizing: border-box; border-radius: 0; font-weight: 500; }
 .train-board .stops li + li::after { content: ""; position: absolute; inset: 0 var(--s4) auto calc(var(--s4) + 22px); border-top: .5px solid var(--line); }
@@ -1233,7 +1238,7 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
   .train-board.two-times { --times: minmax(0, 1fr) 71px 71px; }
   .train-board .stops li { font-size: var(--fs-sm); }
 }
-@media (pointer: coarse) { .train-board .stops li { min-height: 44px; } }
+@media (pointer: coarse) { .train-board :is(.stops li, .earlier) { min-height: 44px; } }
 
 /* ---------- One set of margins for every page ----------
  * Whatever the panel shows (a railroad, a line, a train, a station, a
