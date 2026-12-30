@@ -1,9 +1,8 @@
 // The overview: zoomed out, the map loads no country's track, stations or
 // feeds (all of Europe's at once froze the page for seconds) and shows a pin
-// per country instead: its name, the trains its railroads run this hour, a
-// label when any of them is tracked live, and a stripe of its railroads in
-// their colors, sized by their trains. A pin picks its country (app.js loads
-// that one alone and opens its page). While a country is picked, the
+// per country instead: a pill with its name, the trains its railroads run this
+// hour, and a green dot when any of them is tracked live. A pin picks its
+// country (app.js loads that one alone and opens its page). While a country is picked, the
 // countries around it show as named dots, at their pins or (just off
 // screen) at the map's edge toward them, and pick theirs; leaving it (its
 // page closed, or the map zoomed out past it) brings the pins back.
@@ -11,8 +10,6 @@
 
 const GAP = 6;          // px kept between pins
 const NEAR_DEG = 32;    // a picked country's neighbors' dots: within this many degrees round the globe of the map's middle
-const MIN_SHARE = 0.03; // railroads with less of the trains than this share the stripe's grey "others"
-const OTHERS = "#9aa0a8";
 const LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 const clocks = {};
@@ -108,30 +105,20 @@ export function overview(opts) {
   function pinHTML(country) {
     const rr = trainsNow(country);
     const total = rr.reduce((s, [, n]) => s + n, 0);
-    const parts = [];
-    let others = 0;
-    for (const [id, n] of rr) {
-      if (total && n / total < MIN_SHARE) others += n;
-      else if (n) parts.push([agencies[id]?.color || OTHERS, n, agencies[id]?.short || agencies[id]?.name || id]);
-    }
-    if (others) parts.push([OTHERS, others, T("Others")]);
-    // No timetable to count from (Argentina's): its railroads, side by side.
     const all = opts.railroads(country);
-    if (!parts.length) for (const id of all) parts.push([agencies[id]?.color || OTHERS, 1, agencies[id]?.short || id]);
     const name = opts.name(country);
     const live = opts.live(country);
     // Counts are timetable totals for this hour. Live coverage is a
-    // separate capability, even where only some operators report.
+    // separate capability, even where only some operators report. A country
+    // without timetables (Argentina) has no count to show.
     const count = rr.length ? T("{n} scheduled", { n: total.toLocaleString(opts.lang) }) : opts.railroadCount(all.length);
     const coverage = live ? T("Live feeds available") : "";
     const names = all.map((id) => agencies[id]?.short || id).join(", ");
     return {
-      full: `<span class="ov-name">${esc(name)}</span>
-        <span class="ov-count">${esc(count)}</span>
-        ${live ? `<span class="ov-live">${esc(coverage)}</span>` : ""}
-        <span class="ov-stripe">${parts.map(([c, n, label]) => `<span style="flex:${n};background:${c}" title="${esc(label)}"></span>`).join("")}</span>`,
+      full: `${live ? '<span class="ov-live"></span>' : ""}<span class="ov-name">${esc(name)}</span>
+        ${rr.length ? `<span class="ov-count">${esc(total.toLocaleString(opts.lang))}</span>` : ""}`,
       label: [name, count, coverage, names].filter(Boolean).join(". "),
-      title: T("Show {country} on the map", { country: name }),
+      title: `${[count, coverage].filter(Boolean).join(" · ")}\n${T("Show {country} on the map", { country: name })}`,
     };
   }
 
@@ -161,13 +148,8 @@ export function overview(opts) {
   // Update counts and live coverage when the hour turns or the relay answers.
   function refresh() {
     if (!data) return;
-    // Three sizes by how many trains a country runs in a week, against the
-    // busiest: Germany's pin isn't Luxembourg's.
-    const most = Math.max(1, ...[...pins.keys()].map(weekly));
     for (const [country, p] of pins) {
-      const h = pinHTML(country), share = weekly(country) / most;
-      p.el.classList.toggle("lg", share >= 0.3);
-      p.el.classList.toggle("sm", share < 0.03);
+      const h = pinHTML(country);
       p.el.innerHTML = h.full;
       p.el.setAttribute("aria-label", h.label);
       p.el.title = h.title;
