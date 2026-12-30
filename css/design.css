@@ -324,6 +324,8 @@ html, body {
    cut short rather than pushing the page's buttons off the row. */
 .back { min-width: 0; flex: 0 1 auto; }
 .back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (as tall as the buttons beside it, on pages without them too) */
+.detail-top .back { min-height: 36px; }
 .detail-actions { flex: none; }
 
 .hero { border-bottom: 0; padding-bottom: 6px; }
@@ -489,7 +491,7 @@ html, body {
    * its title in view). */
   .panel.collapsed:has(> #view-list:not([hidden])) { height: calc(96px + env(safe-area-inset-bottom, 0px) + var(--tracked-h, 0px)); }
   /* The sheet is dragged by its grabber and its top bar (app.js). */
-  .sheet-handle, .search-row, .detail-top, .page-top { touch-action: none; }
+  .sheet-handle, .search-row, .detail-top { touch-action: none; }
   .sheet-handle { cursor: grab; }
   /* The map's buttons at the top right, as in Maps, clear of the sheet at
    * every height; the scale at the top left. Fingers pinch to zoom, so the
@@ -644,7 +646,7 @@ kbd {
    bar to the next stop: no gradients. (--brand-deep is for text on ink.)
    The navigation stays in place while the rest of the train scrolls. Once
    the color has scrolled away under it, the bar lets go of it too, all at
-   once ([data-bar-plain], app.js, syncTrainBar): it takes the color of what
+   once ([data-bar-plain], app.js, syncPageBar): it takes the color of what
    is under it, the live row's and then the page's, and its buttons are as
    on any other page.
    Station, line and car pages share the same panel and navigation. */
@@ -664,21 +666,22 @@ kbd {
 #view-train:not([data-bar-plain]):has(.train-hero) .back { color: var(--train-ink); }
 #view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn { color: var(--train-ink); background: var(--brand-fill); }
 #view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn[aria-pressed="true"] { color: var(--brand-deep); background: var(--train-ink); }
-/* Scrolled, the bar says which train this is and how it's doing (app.js,
-   syncTrainBar): beside the chevron, in place of Back's label. */
-.train-bar { display: none; flex: 1; min-width: 0; margin-right: 10px; line-height: 1.2; color: var(--train-ink); transition: color var(--t-mid) ease; }
-[data-bar-plain] .train-bar { color: var(--text); }
-.train-bar > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.train-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
-.train-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
-.train-bar .status { display: none; }
-#view-train[data-bar-title]:has(.train-hero) .train-bar { display: block; animation: bar-in var(--t-mid) ease both; }
-#view-train[data-bar-plain]:has(.train-hero) .train-bar .status { display: block; animation: bar-in var(--t-mid) ease both; }
-#view-train[data-bar-title]:has(.train-hero) .back { flex: none; }
+/* Scrolled, a page's bar says which page this is (app.js, syncPageBar):
+   beside the chevron, in place of Back's label. */
+.page-bar { display: none; flex: 1; min-width: 0; margin-right: 10px; line-height: 1.2; color: var(--text); transition: color var(--t-mid) ease; }
+.page-bar > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
+.page-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
+.page-bar .bar-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+#view-train:not([data-bar-plain]):has(.train-hero) .page-bar { color: var(--train-ink); }
+#view-train:not([data-bar-plain]) .page-bar .status { display: none; }
+[data-bar-title] .page-bar { display: block; animation: bar-in var(--t-mid) ease both; }
+[data-bar-plain] .page-bar .status { animation: bar-in var(--t-mid) ease both; }
+[data-bar-title] .back { flex: none; }
 /* (still read out: Back keeps its name) */
-#view-train[data-bar-title]:has(.train-hero) .back span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+[data-bar-title] .back span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 @keyframes bar-in { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .train-bar, .train-bar .status { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .page-bar, .page-bar .status { animation: none !important; } }
 #train-detail:has(> .train-hero) {
   --board-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
   /* Keep the scrolling header flush with the fixed Back bar at the top. */
@@ -1269,10 +1272,12 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
  * that one line, with Back's chevron on it too. A country's page had 32px
  * (its own padding inside the list's), every railroad 20px, My trips 18px,
  * and their Back was a lighter, smaller button 4px further in. */
-.agencies .page-top { display: flex; margin: 14px -8px 0; }
-.agencies .page-top + .country-title { margin: 16px 0 2px; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; color: var(--text); }
+/* Back, over a list that is a page of its own; gone while a search's results
+   are in the list's place. */
+#list-top[hidden], #view-list:has(> #agencies[hidden]) > #list-top { display: none; }
+.agencies .page-title { margin: 8px 0 2px; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; color: var(--text); }
 .country-page { padding: 0 0 24px; }
-.country-page > .hero { padding-top: 16px; }
+.country-page > .hero { padding-top: 8px; }
 /* A country's page is a page like a railroad's: Back at the top, no search
    field over it (app.js marks the list while one is open). */
 #view-list[data-country-page] > .search-area { display: none; }

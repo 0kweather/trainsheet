@@ -117,6 +117,9 @@
 
       <div id="results" class="results" hidden></div>
       <div id="recents" class="recents" hidden></div>
+      <!-- Back, over a list that is a page of its own (every railroad, a
+           country): app.js, renderAgencies -->
+      <div id="list-top" class="detail-top" hidden></div>
       <div id="agencies" class="agencies"></div>
 
     </section>
@@ -128,9 +131,9 @@
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg>
           <span data-i18n>Back</span>
         </button>
-        <!-- The train's name and status, once its header has scrolled away
-             (app.js, syncTrainBar) -->
-        <div class="train-bar" id="train-bar" aria-hidden="true"></div>
+        <!-- The page's name, once its header has scrolled away
+             (app.js, syncPageBar) -->
+        <div class="page-bar" id="page-bar" aria-hidden="true"></div>
         <div class="detail-actions">
           <button class="icon-btn" id="share-btn" title="Copy a link to this train" aria-label="Copy a link to this train" data-i18n-title="Copy a link to this train" data-i18n-aria="Copy a link to this train">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3.5v11M8 7.5l4-4 4 4M7.5 10.5H6.5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>

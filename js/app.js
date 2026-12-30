@@ -2556,10 +2556,10 @@ function setOpenCountry(value) {
   shownCountry = country;
   redraw();
 }
-// A list page's Back (every railroad, a country): the same button in the
-// same place as a detail page's (index.html's #back-btn), in a row a phone's
-// sheet can be dragged by.
-const listBack = (label) => `<div class="page-top"><button type="button" class="back" data-country-back><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(label)}</span></button></div>`;
+// A list page's bar (every railroad, a country): Back, the same button in the
+// same place as a detail page's (index.html's #back-btn), and the page's name
+// once its title has scrolled away.
+const listBar = (label, title) => `<button type="button" class="back" data-country-back><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(label)}</span></button><div class="page-bar" aria-hidden="true"><strong>${esc(title)}</strong></div>`;
 let countryFrom = null; // where a country's page goes back to: "*" (every railroad) or null (home)
 
 // A railroad's region where it says more than its country ("New York", not
@@ -2615,11 +2615,17 @@ function agencyRows() {
 const byName = (x, y) => x.localeCompare(y, lang, { sensitivity: "base" });
 
 function renderAgencies() {
-  const el = $("agencies");
+  const el = $("agencies"), top = $("list-top");
+  const page = openCountry && state.tab !== "trips" && state.tab !== "history";
+  top.hidden = !page;
+  if (page) {
+    const home = T(accountsOn() ? "Browse" : "Home"), all = T("All railroads");
+    setPane(top, openCountry === "*" ? listBar(home, all) : listBar(countryFrom === "*" ? all : home, countryName(openCountry)));
+    setPane(el, openCountry === "*" ? allRailroadsHtml() : countryPageHtml(openCountry));
+    return syncListBar();
+  }
   if (state.tab === "trips") return setPane(el, myTripsHtml());
   if (state.tab === "history") return setPane(el, historyHtml());
-  if (openCountry && openCountry !== "*") return setPane(el, countryPageHtml(openCountry));
-  if (openCountry) return setPane(el, allRailroadsHtml());
   setPane(el, nearbyHtml() + `<div class="group-title">${T("Railroads")}</div>
     <button type="button" class="home-row" data-all-railroads>
       <span class="home-row-icon" aria-hidden="true">${TRAIN_ICON}</span>
@@ -2635,8 +2641,7 @@ function allRailroadsHtml() {
   const home = ((navigator.language || "").match(/-([a-z]{2})\b/i)?.[1] || "US").toUpperCase();
   const order = [...countries.keys()].sort((x, y) => (y === home) - (x === home) || byName(countryName(x), countryName(y)));
   const anyOff = order.some((c) => countries.get(c).off);
-  return `${listBack(T(accountsOn() ? "Browse" : "Home"))}` +
-    `<div class="group-title country-title">${T("All railroads")}</div>` +
+  return `<div class="group-title country-title page-title">${T("All railroads")}</div>` +
     order.map((c) => {
       const g = countries.get(c);
       const count = g.idle && !g.running ? "" : T("{n} running", { n: g.running });
@@ -2723,9 +2728,7 @@ function countryPageHtml(country) {
       </svg>
       <div class="hours"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`;
   }
-  const back = countryFrom === "*" ? T("All railroads") : T(accountsOn() ? "Browse" : "Home");
-  return `${listBack(back)}
-    <div class="country-page">${hero}${tiles}
+  return `<div class="country-page">${hero}${tiles}
       ${rrSection("country-railroads", T("Railroads"), ids.length, `<ul class="rr-lines">${rows}</ul>`)}
       ${busiest ? rrSection("country-stations", T("Busiest stations"), null, `<ul class="rr-lines">${busiest}</ul>`) : ""}
       ${chart ? rrSection("country-day", T("Trains through the day"), null, chart) : ""}
@@ -4184,6 +4187,11 @@ function applyWash() {
 }
 function renderDetail() {
   if (pressing) { redrawAfterPress = true; return; }
+  drawDetail();
+  fillPageBar();
+  syncPageBar();
+}
+function drawDetail() {
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
   if (state.work) return renderWork();
@@ -4232,34 +4240,45 @@ function renderDetail() {
     strip.scrollLeft = stripScroll.get(t.id) || 0;
     bindConsistIndicator(strip);
   }
-  setPane($("train-bar"), `<strong>${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}</strong>${statusSpan(t, "status")}`);
-  syncTrainBar();
 }
 
-// A train's header collapses into the Back bar as it scrolls away. Its name
-// takes the place of Back's label once the title has gone under the bar; once
-// the railroad's color has too, the bar turns plain (design.css) and the
-// train's status joins its name. The route, next stop, Track and the live row
-// fade out just before they reach the bar, never cut in half by it.
+// A page's header collapses into the Back bar as it scrolls away: its name
+// takes the place of Back's label once the title has gone under the bar, with
+// what the header said of it (a train's status, a station's city, a line's
+// railroad) on a second line.
+const pageTitle = (el) => el.querySelector(".hero-title, .hero h2, .model-page h2, .page-title");
+const goneUnder = (node, top) => node.getBoundingClientRect().bottom <= top + 0.5;
+function fillPageBar() {
+  const el = $("train-detail"), t = el.querySelector(".train-hero") && state.trains.get(state.selected);
+  const sub = t ? statusSpan(t, "status") : `<span class="bar-sub">${esc(el.querySelector(".hero .agency-name, .model-sub")?.textContent.trim() || "")}</span>`;
+  const name = t ? `${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}` : esc(pageTitle(el)?.textContent.trim() || "");
+  setPane($("page-bar"), `<strong>${name}</strong>${sub}`);
+}
+// On a train's page, the bar has the railroad's color until that has gone
+// under it too; then it turns plain (design.css) and the train's status joins
+// its name. The route, next stop, Track and the live row fade out just before
+// they reach the bar, never cut in half by it.
 const ROW_FADE_PX = 28, BAR_FADE_PX = 14;
-function syncTrainBar() {
-  const el = $("train-detail"), title = el.querySelector(".train-hero .hero-title");
-  if (!title) return;
+function syncPageBar() {
+  const el = $("train-detail"), view = $("view-train"), title = pageTitle(el), train = el.querySelector(".train-hero");
   // Read everything, then write.
   const top = el.getBoundingClientRect().top;
-  const gone = (node) => node.getBoundingClientRect().bottom <= top + 0.5;
-  const rows = [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
+  const named = Boolean(title) && goneUnder(title, top), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
+  const rows = !train ? [] : [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
     .map((row) => [row, (row.getBoundingClientRect().top - top) / ROW_FADE_PX]);
-  const named = gone(title), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
-  const plain = !gone(el.querySelector(".train-next")) ? null : gone(el.querySelector(".train-status")) ? "page" : "live";
+  const plain = !train || !goneUnder(el.querySelector(".train-next"), top) ? null : goneUnder(el.querySelector(".train-status"), top) ? "page" : "live";
   for (const [row, seen] of rows) row.style.opacity = seen < 1 ? Math.max(0, seen) : "";
   el.style.setProperty("--bar-fade", `${fade}px`);
-  const view = $("view-train");
   view.toggleAttribute("data-bar-title", named);
   if (plain) view.dataset.barPlain = plain;
   else delete view.dataset.barPlain;
 }
-$("train-detail").addEventListener("scroll", syncTrainBar, { passive: true });
+$("train-detail").addEventListener("scroll", syncPageBar, { passive: true });
+function syncListBar() {
+  const el = $("agencies"), title = pageTitle(el);
+  $("list-top").toggleAttribute("data-bar-title", Boolean(title) && goneUnder(title, el.getBoundingClientRect().top));
+}
+$("agencies").addEventListener("scroll", syncListBar, { passive: true });
 
 // Pick the higher-contrast foreground using relative luminance (sRGB).
 function trainInk(color) {
@@ -7240,6 +7259,13 @@ on("agencies", "change", (e) => {
   state.historyYear = e.target.value;
   renderAgencies();
 });
+on("list-top", "click", (e) => {
+  if (!e.target.closest("[data-country-back]")) return;
+  // Out of a picked country's page: out of the country.
+  if (openCountry && openCountry !== "*") return ovFocus ? leaveCountry() : closeCountryPage();
+  setOpenCountry(null);
+  return renderAgencies();
+});
 on("agencies", "click", (e) => {
   // A railroad, or its name in a train's or a trip's row.
   const rr = e.target.closest("[data-railroad]");
@@ -7278,7 +7304,7 @@ on("agencies", "click", (e) => {
     setOpenCountry("*");
     renderAgencies();
     $("agencies").scrollTop = 0;
-    return $("agencies").querySelector(".page-top")?.scrollIntoView({ block: "nearest" });
+    return;
   }
   const country = e.target.closest("[data-country]");
   if (country) return pickCountry(country.dataset.country, { page: true });
@@ -7288,12 +7314,6 @@ on("agencies", "click", (e) => {
     const key = section.dataset.rrSection;
     state.rrCollapsed.has(key) ? state.rrCollapsed.delete(key) : state.rrCollapsed.add(key);
     store.set("tt-rr-collapsed", [...state.rrCollapsed]);
-    return renderAgencies();
-  }
-  if (e.target.closest("[data-country-back]")) {
-    // Out of a picked country's page: out of the country.
-    if (openCountry && openCountry !== "*") return ovFocus ? leaveCountry() : closeCountryPage();
-    setOpenCountry(null);
     return renderAgencies();
   }
   const toggle = e.target.closest("[data-toggle]");
@@ -7590,7 +7610,7 @@ let sheetDragged = false;
   const panel = $("panel");
   let drag = null;
   panel?.addEventListener("pointerdown", (e) => {
-    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head, .page-top")) return;
+    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head")) return;
     if (e.target.closest("input, select, textarea")) return;
     drag = { y: e.clientY, id: e.pointerId, h: panel.getBoundingClientRect().height, moving: false, samples: [] };
     sheetDragged = false;
