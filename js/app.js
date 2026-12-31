@@ -111,6 +111,7 @@ const state = {
   // Railroad page sections folded to their heading (remembered).
   rrCollapsed: new Set(store.get("tt-rr-collapsed", [])),
   servedOpen: new Set(),  // railroads whose lines are unfolded on station pages
+  worksOpen: null,       // the station whose several pieces of construction are unfolded
   liftsOpen: false,      // a station's working elevators and escalators unfolded
   notices: { id: null, list: [], at: 0 }, // official notices for the selected train
   crowd: null,           // { id, at, data }: the selected NJ Transit train's crowding (relay /njt-crowd)
@@ -4910,8 +4911,7 @@ function renderStation() {
         ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}</div>
       ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
         <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
-      ${worksAt(st).map((w) => `<button type="button" class="oos-note work-note" data-work="${esc(w.id)}">${CONE_ICON}
-        <span><strong>${esc(T(workPlaces.get(w.id)?.kind === "station" ? "Construction here, trains running" : "Construction on this stretch, trains running"))}</strong><span>${esc(w.header)}</span></span><span class="sb-go" aria-hidden="true">›</span></button>`).join("")}
+      ${worksNote(st)}
     </div>`;
   renderParts(el, `station:${st.id}`, [hero,
     liftsOut ? liftsHtml : "",
@@ -4920,6 +4920,21 @@ function renderStation() {
     rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${servedBy}</ul>`),
     atStation(st, extras),
     liftsOut ? "" : liftsHtml]);
+}
+
+// Construction at a station: one piece is a note that opens its page; more
+// are one line with their count, which unfolds to a row for each.
+function worksNote(st) {
+  const here = worksAt(st);
+  if (!here.length) return "";
+  const title = esc(T(here.some((w) => workPlaces.get(w.id)?.kind === "station") ? "Construction here, trains running" : "Construction on this stretch, trains running"));
+  const go = '<span class="sb-go" aria-hidden="true">›</span>';
+  if (here.length === 1) return `<button type="button" class="oos-note work-note" data-work="${esc(here[0].id)}">${CONE_ICON}
+        <span><strong>${title}</strong><span>${esc(here[0].header)}</span></span>${go}</button>`;
+  const open = state.worksOpen === st.id;
+  return `<div class="works${open ? " open" : ""}"><button type="button" class="oos-note work-note works-toggle" data-works-toggle aria-expanded="${open}">${CONE_ICON}
+        <span><strong>${title}</strong></span><span class="rr-count">${here.length}</span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      ${open ? `<ul>${here.map((w) => `<li><button type="button" class="works-row" data-work="${esc(w.id)}"><span>${esc(w.header)}</span>${go}</button></li>`).join("")}</ul>` : ""}</div>`;
 }
 
 // Where an arriving train is now: standing at a station, or its next stop.
@@ -7135,6 +7150,12 @@ on("train-detail", "click", (e) => {
   }
   const lineBtn = e.target.closest("button[data-line]");
   if (lineBtn && state.railroad) return openLine(state.railroad, lineBtn.dataset.line);
+  if (e.target.closest("[data-works-toggle]")) {
+    state.worksOpen = state.worksOpen === state.station ? null : state.station;
+    renderDetail();
+    $("train-detail").querySelector("[data-works-toggle]")?.focus({ preventScroll: true });
+    return;
+  }
   if (e.target.closest("[data-lifts-toggle]")) {
     state.liftsOpen = !state.liftsOpen;
     return renderDetail();
