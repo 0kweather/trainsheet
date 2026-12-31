@@ -1196,7 +1196,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-icon::before { content: ""; width: 14px; height: 14px; border-radius: var(--r-xs); background: var(--c); }
 .result .count { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* A line's stations on its page: dots on a line in its color. */
+/* A coming train's stops: dots on a line in its line's color. */
 .line-stops li::before { left: 4.5px; width: 3px; background: var(--line-color); }
 .line-stops .stop-dot::before { border-color: var(--line-color); }
 .line-stops li:first-child .stop-dot::before, .line-stops li:last-child .stop-dot::before { background: var(--line-color); }

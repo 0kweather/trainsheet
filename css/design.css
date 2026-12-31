@@ -654,7 +654,8 @@ kbd {
    once ([data-bar-plain], app.js, syncPageBar): it takes the color of what
    is under it, the live row's and then the page's, and its buttons are as
    on any other page.
-   Station, line and car pages share the same panel and navigation. */
+   A line's page has the same header, down to its cars. Station and car pages
+   share the same panel and navigation. */
 .panel:has(#view-train:not([hidden]) .train-hero) {
   --train-ink: #fff; /* 7:1 or more on any muted color */
   --brand-rule: color-mix(in srgb, var(--train-ink) 22%, transparent);
@@ -679,7 +680,7 @@ kbd {
 .page-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
 .page-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
 .page-bar .bar-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
-#view-train:not([data-bar-plain]):has(.train-hero) .page-bar { color: var(--train-ink); }
+#view-train:not([data-bar-plain]):has(.train-hero) :is(.page-bar, .bar-sub) { color: var(--train-ink); }
 #view-train:not([data-bar-plain]) .page-bar .status { display: none; }
 [data-bar-title] .page-bar { display: block; animation: bar-in var(--t-mid) ease both; }
 [data-bar-plain] .page-bar .status { animation: bar-in var(--t-mid) ease both; }
@@ -749,6 +750,15 @@ kbd {
 .next-place strong { display: block; margin-top: 3px; font: 700 var(--fs-title)/1.1 var(--font-display); letter-spacing: -0.03em; }
 .train-next.hero-actions > .btn { min-height: 38px; padding-inline: 18px; background: var(--train-ink); color: var(--brand-deep); font-size: var(--fs-base); }
 .train-next.hero-actions .ride-loc { background: var(--brand-fill); color: inherit; }
+/* Under a line's header the page is the cards' own color, as under a train's:
+   its tiles take the page's gray, and its trains run edge to edge like its
+   stations. */
+#train-detail > .line-hero ~ .rr-stats { margin-top: 12px; }
+.line-hero ~ .rr-stats .rr-stat { background: var(--bg); }
+.line-hero ~ .rr-sec .rr-trains { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
+.line-hero ~ .rr-sec .rr-trains > * { padding-inline: var(--s4); }
+.line-hero ~ .rr-sec .rr-trains > * + *::before { left: var(--s4); right: var(--s4); }
+.line-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
 .train-status {
   margin-inline: calc(-1 * var(--s4)); padding: 10px var(--s4); background: var(--bg);
   font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
@@ -1624,7 +1634,7 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 
 /* ---------- A page takes its railroad's colour ----------
  * The whole panel is tinted, evenly and faintly, with the colour of the
- * railroad, line or train whose page it shows (app.js, applyWash): under
+ * railroad whose page, line or train it shows (app.js, applyWash): under
  * everything on the page, with no start and no end to see. One colour whose
  * strength eases in, so going from one railroad's page to another's turns
  * the colour and doesn't cut. (It was a band across the top of the page
