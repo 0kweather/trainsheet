@@ -4247,7 +4247,7 @@ const pageTitle = (el) => el.querySelector(".hero-title, .hero h2, .model-page h
 const goneUnder = (node, top) => node.getBoundingClientRect().bottom <= top + 0.5;
 function fillPageBar() {
   const el = $("train-detail"), t = el.querySelector(".train-hero") && state.trains.get(state.selected);
-  const sub = t ? statusSpan(t, "status") : `<span class="bar-sub">${esc(el.querySelector(".hero .agency-name, .model-sub")?.textContent.trim() || "")}</span>`;
+  const sub = t ? statusSpan(t, "status") : `<span class="bar-sub">${esc(el.querySelector(".station-hero")?.dataset.barSub ?? (el.querySelector(".hero .agency-name, .model-sub")?.textContent.trim() || ""))}</span>`;
   const name = t ? `${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}` : esc(pageTitle(el)?.textContent.trim() || "");
   setPane($("page-bar"), `<strong>${name}</strong>${sub}`);
 }
@@ -4847,15 +4847,10 @@ function renderStation() {
 
   const liftsOut = extras?.lifts?.lifts.some((l) => l.out);
   const liftsHtml = liftsSection(extras?.lifts);
-  // Its city, or its country where its railroads publish no city (nearly all
-  // outside Amtrak); no line at all rather than a symbol with nothing beside it.
-  const where = st.place || (st.country && countryName(st.country));
-  const hero = `<div class="hero station-hero">
-      ${where ? `<div class="agency-name" style="color:var(--muted)">
-        <svg viewBox="0 0 24 24" width="14" height="14" role="img" aria-label="${T("Station")}"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
-        ${esc(where)}
-      </div>` : ""}
-      <div class="station-title"><h2>${esc(st.name)}</h2>
+  // The station symbol, as tall as the name's capitals; the city is the
+  // scrolled bar's second line only (fillPageBar).
+  const hero = `<div class="hero station-hero" data-bar-sub="${esc(st.place || "")}">
+      <div class="station-title"><h2><svg viewBox="4 2 16 19" role="img" aria-label="${T("Station")}"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span>${esc(st.name)}</span></h2>
         ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}</div>
       ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
         <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}

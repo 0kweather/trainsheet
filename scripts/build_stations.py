@@ -1,6 +1,6 @@
 """Build data/stations.json: every station the map's railroads stop at.
 
-Output: {agency: [[id, name, lat, lon, [lines...], place, code, busy, daily, access, tz, country?], ...]}
+Output: {agency: [[id, name, lat, lon, [lines...], place, code, busy, daily, access, tz], ...]}
   code: the station's official short code where the railroad publishes one
         (Amtrak/VIA/Brightline, LIRR, NJ Transit, Metra); otherwise empty.
   busy: how busy the station is (scheduled stops per week of service, or
@@ -9,8 +9,6 @@ Output: {agency: [[id, name, lat, lon, [lines...], place, code, busy, daily, acc
         next three weeks of the timetable), or null.
   access: 1 step-free (wheelchair boarding), 0 not, null unknown.
   tz: the station's time zone (IANA), or null.
-  country: only for a station with no place that isn't in its railroad's own
-        country, or is too near a border to say (station_countries.py).
   - Amtrak rail stations (bus-only Thruway stops removed) via USDOT NTAD,
     plus Brightline and VIA stops from Amtraker. id = station code.
   - Commuter railroads from their GTFS schedules: stations served by rail
@@ -31,7 +29,6 @@ import datetime, json, pathlib, re, urllib.parse, urllib.request
 from collections import defaultdict
 
 from feeds import (AMTRAK_GTFS, VIA_GTFS, EXTRAS, GTFS, TRIP_LINE, chosen, long_name, get_raw, get_zip, read_split, rows, write_split)
-from station_countries import FIELD, load_borders, mark
 
 
 def official_code(stop):
@@ -276,15 +273,6 @@ ct = pathlib.Path(__file__).resolve().parent.parent / "data" / "ctrail.json"
 if ct.exists() and not only:
     result["ctrail"] = json.loads(ct.read_text())["stations"]
 print({k: len(v) for k, v in result.items()})
-
-was = {(agency, row[0]): row[FIELD:] for agency, stations in previous.items() for row in stations}
-try:
-    print(f"{mark(result, load_borders())} stations outside their railroad's country, or too near a border to say")
-except Exception as err:  # keep the last build's
-    for agency, stations in result.items():
-        for row in stations:
-            row[FIELD:] = was.get((agency, row[0]), [])
-    print(f"station countries: FAILED {err}; keeping the last build's")
 
 path = write_split("stations.json", result)
 print(f"wrote {path} ({path.stat().st_size // 1024} KB)")

@@ -48,14 +48,11 @@ export function mergeStations(raw, { region = false } = {}) {
     // Busyness is counted differently per railroad; compare within each one.
     const maxBusy = Math.max(1, ...list.map((r) => r[7] || 0));
     const aliases = LINE_ALIASES[agency];
-    for (const [id, name, lat, lon, timetabled, place, code, busy, daily, access, tz, country] of list) {
+    for (const [id, name, lat, lon, timetabled, place, code, busy, daily, access, tz] of list) {
       const lines = aliases && timetabled ? [...new Set(timetabled.map((l) => aliases[l] || l))] : timetabled;
       members.push({ agency, id, key: stopKey(agency, id), name, lat, lon, lines, place, norm: norm(name),
                      code: code || "", busy: (busy || 0) / maxBusy, trips: busy || 0,
-                     daily: daily ?? null, access: access ?? null, tz: tz || null,
-                     // Its own where that isn't its railroad's; "" too near a border to say
-                     // (scripts/station_countries.py).
-                     country: country ?? AGENCIES[agency].country ?? "" });
+                     daily: daily ?? null, access: access ?? null, tz: tz || null });
     }
   }
   members.sort((a, b) => PRIORITY.indexOf(a.agency) - PRIORITY.indexOf(b.agency));
@@ -86,7 +83,7 @@ export function mergeStations(raw, { region = false } = {}) {
       home.members.push(m); // keeps the highest-priority railroad's name
       home.place ||= m.place;
     } else {
-      const s = { id: m.key, name: m.name, lat: m.lat, lon: m.lon, place: m.place, country: m.country, members: [m] };
+      const s = { id: m.key, name: m.name, lat: m.lat, lon: m.lon, place: m.place, members: [m] };
       stations.push(s);
       const c = cell(m.lat, m.lon);
       if (!grid.has(c)) grid.set(c, []);
