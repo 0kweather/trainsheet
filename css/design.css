@@ -1314,6 +1314,7 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
   margin-inline: calc(-1 * var(--s4)); padding: 0; border-radius: 0;
 }
 .train-board.two-times { --times: minmax(0, 1fr) 82px 82px; }
+.train-board.no-times { --times: minmax(0, 1fr); }
 .train-board .board-head, .train-board .stops li {
   display: grid; grid-template-columns: var(--times); align-items: center; gap: 5px;
   text-align: right; padding-inline: var(--s4);

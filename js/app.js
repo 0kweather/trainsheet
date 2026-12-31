@@ -5478,15 +5478,10 @@ function runningList(a, trains, loading = false) {
 }
 
 // A line's stations, on the same board as a train's stops.
-function lineBoard(id, list) {
-  const daily = list.some((st) => st.members.find((m) => m.agency === id)?.daily);
-  return `<div class="stops-scroll train-board">
-    <div class="board-head"><span>${T("Station")}</span>${daily ? `<span>${T("Trains a weekday")}</span>` : ""}</div>
-    <ol class="stops">${list.map((st) => {
-    const d = st.members.find((m) => m.agency === id)?.daily;
-    return `<li class="link" data-station="${esc(st.id)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: st.name }))}">
-      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span><span class="time">${d || ""}</span></li>`;
-  }).join("")}</ol>
+function lineBoard(list) {
+  return `<div class="stops-scroll train-board no-times">
+    <ol class="stops">${list.map((st) => `<li class="link" data-station="${esc(st.id)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: st.name }))}">
+      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span></li>`).join("")}</ol>
   </div>`;
 }
 
@@ -5627,7 +5622,7 @@ function renderLine() {
     </div>`;
   renderParts(el, `line:${id}|${name}`, [hero, trainStats(trains, loading),
     rrSection("running", T("Running now"), loading ? null : trains.length, runningList(a, trains, loading)),
-    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineBoard(id, stations)) : ""]);
+    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineBoard(stations)) : ""]);
   const shown = el.querySelector(".consist-strip");
   if (shown && shown !== strip) {
     shown.scrollLeft = keepStrip;
