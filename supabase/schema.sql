@@ -38,6 +38,10 @@ create index if not exists trips_user_date on public.trips (user_id, service_dat
 -- so it's added to a table made without it.
 alter table public.trips add column if not exists journey uuid;
 create index if not exists trips_user_journey on public.trips (user_id, journey) where journey is not null;
+-- A tracked ride's two stops, when its railroad says: when it was due and its
+-- track, { from: { due, track }, to: { due, track } }. Added later too.
+alter table public.trips add column if not exists ride jsonb
+  check (jsonb_typeof(ride) = 'object' and pg_column_size(ride) <= 1024);
 
 -- ---------- Tracked trains ----------
 -- The trains a rider is tracking (js/app.js state.tracked), so every device

@@ -71,6 +71,7 @@ const state = {
   stations: new Map(),   // merged station id -> station
   station: null,         // selected station id
   railroad: null,        // railroad whose page is open
+  pastTrip: null,        // the past trip whose page is open (one of its trains' ids)
   work: null,            // construction whose page is open (its id from loadWorks)
   trackSheet: null,      // { id, step, key, from, riding, confirmed }: the track sheet, open for a train: the step showing ("board": where the rider got on, then "off": where they get off), the stop to get off (or track to), where the rider got on, whether they're riding it, and whether their location already said so
   rideAsks: store.get("tt-ride-asks", []), // rides that ended without the rider's location matching the train: "Were you on it?"
@@ -1788,7 +1789,7 @@ function loadRail() {
     resnap();
     if (r === NA_TRACK) {
       naTrackIn = true;
-      if (state.tab === "history") renderAgencies(); // its distances, along the track now
+      if (state.tab === "history") renderAgencies(), state.pastTrip && renderDetail(); // their distances, along the track now
     }
   }, (p, r) => (r === NA_TRACK ? p : arrival(p)), regionOpen); // the fades wait for track abroad only, as before
   trackWatch.first.then(() => (railSettled = true));
@@ -1997,7 +1998,7 @@ function leaveCountry({ away = false } = {}) {
 }
 // A country's page on screen: what a tap on the map, or its back button, leaves.
 const countryPageShown = () => Boolean(ovFocus && openCountry && openCountry !== "*" && !isAway() &&
-  !(state.selected || state.station || state.railroad || state.work) && (!accountsOn() || state.tab === "browse"));
+  !(state.selected || state.station || state.railroad || state.work || state.pastTrip) && (!accountsOn() || state.tab === "browse"));
 map.on("moveend", overviewMoved);
 map.on("movestart", (e) => { if (!e.padding) ovHeld = false; }); // any move but the panel's: the country under the middle is picked again
 map.once("load", overviewMoved); // the opening view
@@ -2035,6 +2036,7 @@ function needTrack(agency) {
 // trains call along, not a faster line with no stations (Leiden to
 // Rotterdam via The Hague, not the HSL). None for one about the fast trains
 // themselves ("Intercity direct", the high-speed line: its "fast").
+const tripPaths = new Map();   // a rider's trips along the track (tripPath)
 const stopLinesOf = new Map(); // agency -> Set of track lines (cleared when the track or stations change)
 function stopLines(d) {
   if (d.fast || !state.rail) return null;
@@ -2050,6 +2052,8 @@ function resnap() {
   disruptionGeo = null;
   workGeo = null;
   stopLinesOf.clear();
+  tripPaths.clear();
+  histMapSoon();
   redrawDisruptions(); // traced along the track, now it's indexed
   redrawWorks();
   snapCache.clear();
@@ -2661,6 +2665,7 @@ function agencyRows() {
 const byName = (x, y) => x.localeCompare(y, lang, { sensitivity: "base" });
 
 function renderAgencies() {
+  histMapSoon();
   const el = $("agencies"), top = $("list-top");
   const page = openCountry && state.tab !== "trips" && state.tab !== "history";
   top.hidden = !page;
@@ -2703,7 +2708,7 @@ function allRailroadsHtml() {
 // (from its timetables, data/overview.json), its railroads, and its
 // busiest stations.
 function openCountryPage(country) {
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   if (accountsOn() && state.tab !== "browse") setTab("browse");
   else putPanelAway(false);
   if (openCountry !== country) countryFrom = openCountry === "*" ? "*" : countryFrom && openCountry ? countryFrom : null;
@@ -2883,6 +2888,7 @@ function putPanelAway(away = true, { boot = false } = {}) {
   }
   if (panelAway === away) return;
   panelAway = away;
+  histMapSoon();
   document.body.classList.toggle("panel-away", away);
   $("panel").inert = away;
   if (away) toggleMenu(false);
@@ -2909,11 +2915,11 @@ function setTab(tab) {
   if (!["trips", "browse", "history"].includes(tab)) return;
   const again = state.tab === tab;
   if (again && !isAway()) {
-    if (state.selected || state.station || state.railroad || state.work) goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
     return putPanelAway(true);
   }
   putPanelAway(false);
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   state.tab = tab;
   $("view-list").dataset.tab = tab;
   for (const b of $("tabbar").querySelectorAll("[data-tab]")) {
@@ -3081,19 +3087,6 @@ function journeyRow(legs) {
       <span class="tr-bell" title="${T("Tracked on the day")}">${BELL_ICON}</span>
     </button>`;
 }
-// History: a trip with connections as a card of its own, each train on a
-// line in its railroad's color, the change between them marked, and the bar.
-function journeyCard(legs) {
-  const r = legs[0], last = legs[legs.length - 1];
-  const took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
-  const meta = [Tn(legs.length, "1 train", "{n} trains"), took > 0 && took < 4 * 86400000 ? fmtSpan(took) : ""].filter(Boolean).join(" · ");
-  return `<button type="button" class="journey-card" data-trip="${esc(r.id)}">
-      <span class="jc-head"><strong>${esc([r.from_name, last.to_name].filter(Boolean).join(" → ")) || tripNameHtml(legs)}</strong><span>${esc([tripDate(r.service_date), meta].join(" · "))}</span></span>
-      ${journeyLegs(legs)}
-      ${journeyBar(legs)}
-    </button>`;
-}
-
 // A planned trip that has gone by: did the rider take it?
 const confirmRow = (legs) => {
   const r = legs[0], last = legs[legs.length - 1];
@@ -3129,102 +3122,472 @@ function myTripsHtml() {
 }
 
 // ---------- History ----------
-// Trips taken: how many, how many stations, how long on board and how far
-// (along the track where Trainsheet has it), the train ridden most (its
-// usual cars, drawn), the top railroad and station, and every trip by month.
+// Trips taken: how many, how far (along the track where Trainsheet has it),
+// how long on board, the time lost to delays where it's known, the line
+// ridden most, the top railroad and station, and every trip, sorted and
+// searched. The rides are on the map while it's open, and each trip has a
+// page of its own, a train's page as that day was.
 
 const tripPlace = (key, name, agency) => (key && state.stopPos.get(key)) || (name && state.stopByName.get(`${agency}:${norm(name)}`)) || null;
-const tripMetersCache = new Map();
-function tripMeters(r) {
+// A ride's way along the track, and its length: { coords, m }, null where a
+// station isn't known. A straight line until the track is in. Kept in
+// tripPaths, cleared when the track grows.
+function tripPath(r) {
   const a = tripPlace(r.from_key, r.from_name, r.agency), b = tripPlace(r.to_key, r.to_name, r.agency);
-  if (!a || !b) return 0;
+  if (!a || !b) return null;
+  if (!needTrack(r.agency) || !state.rail) return { coords: [[a.lon, a.lat], [b.lon, b.lat]], m: meters(a, b) };
   const key = `${r.agency}|${a.lat},${a.lon}|${b.lat},${b.lon}`;
-  if (tripMetersCache.has(key)) return tripMetersCache.get(key);
-  if (!state.rail || !needTrack(r.agency)) return meters(a, b);
+  if (tripPaths.has(key)) return tripPaths.get(key);
   const coords = traceLeg(a, b, r.agency);
   let m = 0;
   for (let i = 1; i < coords.length; i++) m += meters({ lon: coords[i - 1][0], lat: coords[i - 1][1] }, { lon: coords[i][0], lat: coords[i][1] });
-  tripMetersCache.set(key, m);
-  return m;
+  const path = { coords, m };
+  tripPaths.set(key, path);
+  return path;
 }
-// A train's cars as their models: "ACS-64 + Amfleet I".
-function modelsLine(c) {
-  const names = [...new Set(c.cars.map((x) => x.type?.name).filter(Boolean))];
-  return names.length > 3 ? `${names.slice(0, 2).join(" + ")} ${T("+ {n} more", { n: names.length - 2 })}` : names.join(" + ");
-}
+const tripMeters = (r) => tripPath(r)?.m || 0;
 const stationOfTrip = (key, name, agency) => (key && state.stationOfKey?.get(key)) || (name ? `${agency}:${fold(name)}` : null);
 const stationLabel = (id) => state.stations.get(id)?.name || null;
 
+const hist = { open: new Set(), sort: "date", dir: 1, detail: false, search: false, q: "" };
+const HIST_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm5-1.5L20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>';
+const histRr = (id) => AGENCIES[id] || { short: id, name: id, color: "#888888" };
+// "New York Penn Station" is "New York Penn"; "Penn Station" keeps its name.
+const histName = (s) => String(s || "").replace(/^(\S+ .*\S) Station$/, "$1");
+const histCode = (key) => {
+  const s = key && state.stations.get(state.stationOfKey?.get(key));
+  return s?.members.find((m) => m.key === key)?.code || "";
+};
+const histMs = (r) => { const ms = Date.parse(r.arrive_at) - Date.parse(r.depart_at); return ms > 0 && ms < 4 * 86400000 ? ms : 0; };
+// How late a ride left ("from") or got in ("to"), in minutes: for the rides
+// tracked on trains whose railroad says when they were due (js/account.js,
+// logRide). Null for the rest.
+function rideLate(r, end) {
+  const min = Math.round((Date.parse(end === "from" ? r.depart_at : r.arrive_at) - Date.parse(r.ride?.[end]?.due)) / 60000);
+  return Number.isFinite(min) ? min : null;
+}
+const histLate = (legs) => rideLate(legs[legs.length - 1], "to"); // a trip's: how late it got to where it was going
+const histTrain = (r) => ({ id: `past:${r.id}`, agency: r.agency, route: r.route || undefined, number: r.number || undefined });
+function histLong(ms) {
+  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d}${T("d")} ${h}${T("h")}` : h ? `${h}${T("h")} ${m % 60}m` : `${m}m`;
+}
+const histDist = (m) => { const km = state.units === "km"; return `${Math.round(m / (km ? 1000 : 1609.344)).toLocaleString(locale)} ${km ? "km" : "mi"}`; };
+const histRank = (keys) => { const m = new Map(); for (const k of keys) if (k) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1]); };
+function histTitle(legs) {
+  const from = histName(legs[0].from_name), to = histName(legs[legs.length - 1].to_name);
+  return from && to ? T("{from} to {to}", { from, to }) : from || to || [legs[0].route || histRr(legs[0].agency).name, legs[0].number].filter(Boolean).join(" ");
+}
+// A trip's own days and times are its stations', wherever the rider is now.
+const histTz = (r, end) => stopTzOf(r[`${end}_key`]) || AGENCIES[r.agency]?.tz;
+function histClock(ms, tz) {
+  if (!Number.isFinite(ms)) return "";
+  try { return dateFormat({ ...clockOptions(), timeZone: tz || undefined }).format(ms); } catch { return dateFormat(clockOptions()).format(ms); }
+}
+const histDay = (iso, opts = { month: "short", day: "numeric", year: "numeric" }) => dateFormat({ ...opts, timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+
+// Lines by rides, then by miles where they tie: [{ r: a ride on it, n, m }].
+function histLines(list) {
+  const by = new Map();
+  for (const r of list) {
+    if (!r.route) continue;
+    const k = `${r.agency}|${r.route}`, e = by.get(k) || { r, n: 0, m: 0 };
+    e.n++;
+    e.m += tripMeters(r);
+    by.set(k, e);
+  }
+  return [...by.values()].sort((x, y) => y.n - x.n || y.m - x.m);
+}
+function histStats(list) {
+  const trips = journeysOf(list);
+  const stops = list.flatMap((r) => [[stationOfTrip(r.from_key, r.from_name, r.agency), r.from_name], [stationOfTrip(r.to_key, r.to_name, r.agency), r.to_name]]);
+  const known = trips.filter((j) => histLate(j) != null), late = known.filter((j) => histLate(j) >= LATE_MIN);
+  const length = (j) => j.reduce((m, r) => m + tripMeters(r), 0);
+  return {
+    trips, list, known, late,
+    lost: late.reduce((m, j) => m + histLate(j), 0),
+    meters: list.reduce((m, r) => m + tripMeters(r), 0),
+    byLength: trips.map((j) => [j, length(j)]).filter(([, m]) => m).sort((x, y) => y[1] - x[1]),
+    time: list.reduce((m, r) => m + histMs(r), 0),
+    timed: trips.filter((j) => j.some(histMs)).length,
+    visits: histRank(stops.map(([id]) => id)),
+    railroads: histRank(list.map((r) => r.agency)),
+    lines: histLines(list),
+    stationName: (id) => histName(stationLabel(id) || stops.find(([x]) => x === id)?.[1]),
+  };
+}
+const histMore = (id, label) => `<button type="button" class="hist-more" data-hist-open="${id}" aria-expanded="${hist.open.has(id)}"><span>${esc(label)}</span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+const histFact = (label, value) => `<div class="hist-fact"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+const histItem = (label, value, sub) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}<small>${esc(sub)}</small></dd></div>`;
+const histBars = (rows) => { const max = Math.max(...rows.map((r) => r[1]), 1); return `<ul class="hist-bars">${rows.map(([name, n, text]) => `<li><span>${esc(name)}</span><span>${esc(text ?? n)}</span><i style="width:${((n / max) * 100).toFixed(1)}%"></i></li>`).join("")}</ul>`; };
+
+function histPassCard(s, since) {
+  const who = account?.user?.user_metadata?.full_name || "";
+  const months = Array(12).fill(0);
+  for (const j of s.trips) months[Number(j[0].service_date.slice(5, 7)) - 1]++;
+  const top = Math.max(...months, 1), longest = s.byLength[0], shortest = s.byLength[s.byLength.length - 1];
+  const facts = [longest && histItem(T("Longest trip"), histTitle(longest[0]), histDist(longest[1])),
+    s.byLength.length > 1 && histItem(T("Shortest trip"), histTitle(shortest[0]), histDist(shortest[1])),
+    s.byLength.length > 1 && histItem(T("Average trip"), histDist(s.meters / s.byLength.length), s.timed ? histLong(s.time / s.timed) : "")].filter(Boolean);
+  const more = hist.open.has("trips") ? `<div class="hist-extra">
+      ${facts.length ? `<dl class="hist-list">${facts.join("")}</dl>` : ""}
+      <h4>${T("Trips by month")}</h4>
+      <div class="hist-months">${months.map((n, i) => `<span title="${esc(Tn(n, "1 trip", "{n} trips"))}"><b>${n || ""}</b><i style="height:${Math.round((n / top) * 44)}px"></i>${esc(dateFormat({ month: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2026, i, 15))))}</span>`).join("")}</div>
+      <h4>${T("Trains by railroad")}</h4>${histBars(s.railroads.map(([id, n]) => [histRr(id).name, n]))}
+    </div>` : "";
+  return `<section class="hist-card hist-pass">
+    <h2>${esc(state.historyYear ? T("{year} rail pass", { year: state.historyYear }) : T("All-time rail pass"))}</h2>
+    <p class="hist-who">${esc([who, since].filter(Boolean).join(" · "))}</p>
+    <dl class="hist-facts">${histFact(T("Trips"), s.trips.length.toLocaleString(locale))}${histFact(T("Distance"), s.meters ? histDist(s.meters) : "—")}</dl>
+    <dl class="hist-facts three">${histFact(T("Time on board"), s.time ? histLong(s.time) : "—")}${histFact(T("Stations"), s.visits.length)}${histFact(T("Railroads"), s.railroads.length)}</dl>
+    <div class="hist-tear" aria-hidden="true"></div>
+    ${histMore("trips", T("All trip stats"))}${more}
+  </section>`;
+}
+// Only of the trips whose lateness is known: no card without any.
+function histDelayCard(s) {
+  const n = s.known.length, onTime = n - s.late.length;
+  if (!n) return "";
+  if (!s.lost) return `<section class="hist-card hist-ontime"><div class="hist-huge">${n}</div><p class="hist-big">${esc(Tn(n, "tracked trip, on time", "tracked trips, all on time"))}</p></section>`;
+  const hours = s.lost >= 60, num = hours ? Math.round(s.lost / 60) : s.lost;
+  const more = hist.open.has("delays") ? `<div class="hist-extra">
+      <dl class="hist-list">${histItem(T("On time"), `${Math.round((onTime / n) * 100)}%`, T("{k} of {n} tracked trips", { k: onTime, n }))}</dl>
+      <h4>${T("Longest delays")}</h4>${histBars([...s.late].sort((x, y) => histLate(y) - histLate(x)).slice(0, 5).map((j) => [histTitle(j), histLate(j), fmtSpan(histLate(j) * 60000)]))}
+    </div>` : "";
+  return `<section class="hist-card hist-late">
+    <div class="hist-huge">${num}</div>
+    <p class="hist-big">${esc(hours ? Tn(num, "hour lost to delays", "hours lost to delays") : Tn(num, "minute lost to delays", "minutes lost to delays"))}</p>
+    <p class="hist-sub">${esc(T("Late trains averaged {n} min late", { n: Math.round(s.lost / s.late.length) }))}</p>
+    ${histMore("delays", T("All delay stats"))}${more}
+  </section>`;
+}
+function histLineCard(s) {
+  const top = s.lines[0];
+  if (!top) return "";
+  const { r, n } = top, c = consistOf(histTrain(r)); // drawn with the line's usual train
+  const more = hist.open.has("lines") ? `<div class="hist-extra">${histBars(s.lines.slice(0, 20).map((l) => [l.r.route, l.n]))}</div>` : "";
+  return `<section class="hist-card hist-line">
+    <p class="hist-big">${T("Most ridden line")}</p>
+    <div class="hist-name-big">${esc(r.route)}</div>
+    <p class="hist-sub">${esc([histRr(r.agency).name, Tn(n, "1 ride", "{n} rides")].join(" · "))}</p>
+    ${c?.cars?.length ? `<div class="hm-cars">${consistHtml(c, histRr(r.agency).color, "histline")}</div>` : ""}
+    ${s.lines.length > 1 ? histMore("lines", T("All lines")) + more : ""}
+  </section>`;
+}
+function histTops(s) {
+  const [rr, rn] = s.railroads[0], [st, sn] = s.visits[0] || [];
+  return `<div class="hist-pair">
+    <button type="button" class="hist-card hist-mini" data-railroad="${esc(rr)}"><span>${T("Top railroad")}</span><strong>${esc(histRr(rr).name)}</strong><span>${esc(Tn(rn, "1 train", "{n} trains"))}</span></button>
+    ${st ? `<button type="button" class="hist-card hist-mini"${state.stations.has(st) ? ` data-station="${esc(st)}"` : " disabled"}><span>${T("Top station")}</span><strong>${esc(s.stationName(st))}</strong><span>${esc(Tn(sn, "1 visit", "{n} visits"))}</span></button>` : ""}
+  </div>`;
+}
+
+const HIST_SORTS = { date: "Date", from: "From", to: "To", railroad: "Railroad", train: "Train" };
+const histValue = {
+  date: (j) => j[0].service_date.slice(0, 4),
+  from: (j) => histName(j[0].from_name) || "—",
+  to: (j) => histName(j[j.length - 1].to_name) || "—",
+  railroad: (j) => histRr(j[0].agency).name,
+  train: (j) => j[0].route || histRr(j[0].agency).name,
+};
+function histRow(legs) {
+  const r = legs[0], last = legs[legs.length - 1], a = histRr(r.agency);
+  const codes = [r.from_key, ...legs.map((l) => l.to_key)].map(histCode), coded = codes.every(Boolean);
+  const line = legs.length > 1 ? Tn(legs.length, "1 train", "{n} trains") : `${a.short || a.name} ${r.number || ""}`.trim();
+  let detail = "";
+  if (hist.detail) {
+    const dep = Date.parse(r.depart_at), arr = Date.parse(last.arrive_at), late = histLate(legs);
+    const when = [[histClock(dep, histTz(r, "from")), histClock(arr, histTz(last, "to"))].filter(Boolean).join(" – "), arr > dep ? fmtSpan(arr - dep) : ""].filter(Boolean).map(esc);
+    if (late != null) when.push(`<b class="${late >= LATE_MIN ? "late" : "ok"}">${esc(lateText(late).text)}</b>`);
+    const notes = [...new Set(legs.map((l) => l.notes).filter(Boolean))].join(" · ");
+    const trains = coded ? legs.map((l) => [l.route, legs.length > 1 ? l.number : ""].filter(Boolean).join(" ")).filter(Boolean).join(" → ") : "";
+    detail = `<span class="hist-detail">${when.length ? `<span>${when.join(" · ")}</span>` : ""}${trains ? `<span>${esc(trains)}</span>` : ""}${notes ? `<span class="hist-note">${esc(notes)}</span>` : ""}</span>`;
+  }
+  return `<button type="button" class="hist-row" data-past-trip="${esc(r.id)}">
+    <span class="hist-logo">${railroadTile(r.agency, a.color, a.short)}</span>
+    <span class="hist-text"><span class="hist-meta"><span class="hist-num">${esc(line)}</span><span class="hist-codes">${esc(coded ? codes.join(" → ") : r.route || "")}</span><time>${esc(histDay(r.service_date))}</time></span>
+      <span class="hist-name">${esc(histTitle(legs))}</span>${detail}</span>
+  </button>`;
+}
+function histListHtml(trips) {
+  const words = fold(hist.q).split(/\s+/).filter(Boolean);
+  const hay = (j) => fold(j.flatMap((r) => [r.from_name, r.to_name, r.route, r.number, histRr(r.agency).name, histCode(r.from_key), histCode(r.to_key), r.notes, r.service_date]).filter(Boolean).join(" "));
+  const shown = trips.filter((j) => { const h = words.length && hay(j); return words.every((w) => h.includes(w)); });
+  if (!shown.length) return `<p class="hist-none">${esc(T("No past trips match “{q}”.", { q: hist.q }))}</p>`;
+  const of = histValue[hist.sort], groups = new Map(), date = hist.sort === "date";
+  for (const j of shown.sort((x, y) => legsAt(y).localeCompare(legsAt(x)))) groups.set(of(j), [...(groups.get(of(j)) || []), j]);
+  const order = [...groups].sort((x, y) => (date ? y[0].localeCompare(x[0]) : byName(x[0], y[0])) * hist.dir);
+  return order.map(([name, js]) => `<div class="hist-group"><h3>${esc(name)}</h3><span>${esc(Tn(js.length, "1 trip", "{n} trips"))}</span></div>
+    ${(date && hist.dir < 0 ? js.slice().reverse() : js).map(histRow).join("")}`).join("");
+}
+const histYearList = () => (account?.taken?.() || []).filter((r) => !state.historyYear || r.service_date.startsWith(state.historyYear));
+
+const histAsked = new Set(); // railroads whose stations were asked for (abroad)
 function historyHtml() {
   if (!signedInHere()) return pageHead(T("History")) + signedOutHtml("history");
   const all = account?.taken?.();
   if (!all) return pageHead(T("History")) + `<div class="trip-card"><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>`;
   const years = [...new Set(all.map((r) => r.service_date.slice(0, 4)))].sort().reverse();
   if (state.historyYear && !years.includes(state.historyYear)) state.historyYear = "";
-  const yearPick = years.length > 1 ? `<label class="filter${state.historyYear ? " on" : ""}"><span>${esc(state.historyYear || T("All time"))}</span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M7 9.5 12 14.5 17 9.5Z"/></svg>
-      <select data-history-year aria-label="${esc(T("Year"))}"><option value="">${esc(T("All time"))}</option>${years.map((y) => `<option value="${y}"${y === state.historyYear ? " selected" : ""}>${y}</option>`).join("")}</select></label>` : "";
-  const head = pageHead(T("History"), yearPick);
-  const list = all.filter((r) => !state.historyYear || r.service_date.startsWith(state.historyYear))
-    .sort((x, y) => (y.service_date + (y.depart_at || "")).localeCompare(x.service_date + (x.depart_at || "")));
-  if (!list.length) {
-    return head + `<div class="trips-empty"><p>${T("No trips yet. Trains you track to your stop while riding are added here when you arrive, and trips you planned once you say you took them.")}</p></div>`;
+  const list = histYearList(), head = pageHead(T("History"));
+  if (!list.length) return head + `<div class="trips-empty"><p>${T("No trips yet. Trains you track to your stop while riding are added here when you arrive, and trips you planned once you say you took them.")}</p></div>`;
+  for (const { agency } of all) {
+    if (histAsked.has(agency)) continue;
+    histAsked.add(agency);
+    needData(agency)?.then(() => { if (state.tab === "history") renderAgencies(); });
   }
-  // The numbers: trips counted whole (one with connections is one trip),
-  // the rest by train.
-  const journeys = journeysOf(list);
-  const stations = new Set(list.flatMap((r) => [stationOfTrip(r.from_key, r.from_name, r.agency), stationOfTrip(r.to_key, r.to_name, r.agency)]).filter(Boolean));
-  let onBoard = 0;
-  for (const r of list) {
-    const ms = Date.parse(r.arrive_at) - Date.parse(r.depart_at);
-    if (ms > 0 && ms < 4 * 86400000) onBoard += ms;
-  }
-  const dist = list.reduce((m, r) => m + tripMeters(r), 0);
-  const mins = Math.round(onBoard / 60000), hours = Math.floor(mins / 60);
-  const time = hours ? `${hours.toLocaleString(locale)}<small>${T("h")}</small> ${mins % 60}<small>${T("min")}</small>` : `${mins}<small>${T("min")}</small>`;
-  const km = state.units === "km", d = dist / (km ? 1000 : 1609.344);
-  const stats = `<div class="rr-stats hist-stats">
-    ${statTile(journeys.length.toLocaleString(locale), esc(Tn(journeys.length, "trip taken", "trips taken")))}
-    ${statTile(stations.size.toLocaleString(locale), esc(Tn(stations.size, "station", "stations")))}
-    ${statTile(time, esc(T("on board")))}
-    ${statTile(`${Math.round(d).toLocaleString(locale)}<small>${km ? "km" : "mi"}</small>`, esc(T(km ? "kilometers ridden" : "miles ridden")))}
-  </div>`;
-  // The train ridden most: the usual cars of each trip's train, counted.
-  const consists = new Map();
-  for (const r of list) {
-    const c = consistOf({ id: `hist:${r.id}`, agency: r.agency, route: r.route || undefined, number: r.number || undefined });
-    if (!c?.cars?.length) continue;
-    const sig = `${r.agency}|${c.cars.map((x) => x.type?.name || "").join(",")}`;
-    const e = consists.get(sig) || { n: 0, c, agency: r.agency };
-    e.n++;
-    consists.set(sig, e);
-  }
-  const most = [...consists.values()].sort((x, y) => y.n - x.n)[0];
-  const mostHtml = most ? `<div class="hist-most">
-      <div class="hm-label">${T("Ridden most")}</div>
-      <div class="hm-cars">${consistHtml(most.c, AGENCIES[most.agency]?.color, "histmost")}</div>
-      <div class="hm-name">${esc(modelsLine(most.c))}</div>
-      <div class="hm-sub">${dots(rrLink(most.agency), esc(list.length > journeys.length ? T("{k} of your {n} trains", { k: most.n, n: list.length }) : T("{k} of your {n} trips", { k: most.n, n: list.length })))}</div>
-    </div>` : "";
-  // The top railroad and station.
-  const tally = (keys) => { const m = new Map(); for (const k of keys) if (k) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1])[0]; };
-  const topRr = tally(list.map((r) => r.agency));
-  const topSt = tally(list.flatMap((r) => [stationOfTrip(r.from_key, r.from_name, r.agency), stationOfTrip(r.to_key, r.to_name, r.agency)]));
-  const topName = topSt && (stationLabel(topSt[0]) || list.flatMap((r) => [[stationOfTrip(r.from_key, r.from_name, r.agency), r.from_name], [stationOfTrip(r.to_key, r.to_name, r.agency), r.to_name]]).find(([id]) => id === topSt[0])?.[1]);
-  const tops = `<div class="group-title">${T("Favorites")}</div>
-    ${topRr ? `<button type="button" class="home-row" data-railroad="${esc(topRr[0])}"><span class="home-row-text"><span class="title">${esc(AGENCIES[topRr[0]]?.name || topRr[0])}</span><span class="sub">${esc(T("Top railroad · {n}", { n: Tn(topRr[1], "1 trip", "{n} trips") }))}</span></span><span class="count">›</span></button>` : ""}
-    ${topName ? `<button type="button" class="home-row"${state.stations.has(topSt[0]) ? ` data-station="${esc(topSt[0])}"` : ""}><span class="home-row-text"><span class="title">${esc(topName)}</span><span class="sub">${esc(T("Top station · {n}", { n: Tn(topSt[1], "1 visit", "{n} visits") }))}</span></span><span class="count">›</span></button>` : ""}`;
-  // Every trip, by month.
-  let month = "", rows = "";
-  const thisYear = String(new Date().getFullYear());
-  for (const legs of journeys.sort((x, y) => legsAt(y).localeCompare(legsAt(x)))) {
-    const m = legs[0].service_date.slice(0, 7);
-    if (m !== month) {
-      month = m;
-      rows += `<div class="group-title">${esc(dateFormat({ month: "long", year: m.startsWith(thisYear) ? undefined : "numeric", timeZone: "UTC" }).format(new Date(`${m}-15T12:00:00Z`)))}</div>`;
+  const s = histStats(list), first = list.reduce((d, r) => (r.service_date < d ? r.service_date : d), "9999");
+  const since = state.historyYear ? "" : T("riding since {month}", { month: histDay(first, { month: "long", year: "numeric" }) });
+  const chips = Object.entries(HIST_SORTS).map(([k, label]) => `<button type="button" class="hist-chip" data-hist-sort="${k}" aria-pressed="${hist.sort === k}">${T(label)}${hist.sort === k ? `<span aria-hidden="true">${hist.dir > 0 ? "↓" : "↑"}</span>` : ""}</button>`).join("");
+  return `<div class="hist">${head}
+    ${years.length > 1 ? `<div class="hist-years" role="group" aria-label="${T("Year")}">${["", ...years].map((y) => `<button type="button" class="hist-chip" data-hist-year="${y}" aria-pressed="${state.historyYear === y}">${y || T("All time")}</button>`).join("")}</div>` : ""}
+    ${histPassCard(s, since)}${histDelayCard(s)}${histLineCard(s)}${histTops(s)}
+    <div class="hist-past"><h2>${T("Past trips")}</h2><div class="hist-view" role="group" aria-label="${T("List")}">
+      ${[[false, T("Compact"), "M5 9h14M5 15h14"], [true, T("Detailed"), "M5 6.5h14M5 12h14M5 17.5h14"]].map(([d, label, path]) => `<button type="button" data-hist-detail="${d ? 1 : 0}" aria-pressed="${hist.detail === d}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`).join("")}</div></div>
+    <div class="hist-tools"><button type="button" class="hist-find" data-hist-search aria-pressed="${hist.search}" aria-label="${T("Search past trips")}" title="${T("Search past trips")}">${HIST_SEARCH}</button><div class="hist-sorts" role="group" aria-label="${T("Sort by")}">${chips}</div></div>
+    ${hist.search ? `<input type="search" class="hist-input" id="hist-q" placeholder="${T("Station, train, railroad or note")}" aria-label="${T("Search past trips")}" value="${esc(hist.q)}" autocomplete="off" spellcheck="false">` : ""}
+    <div id="hist-list">${histListHtml(s.trips)}</div></div>`;
+}
+on("agencies", "click", (e) => {
+  const b = e.target.closest("button");
+  if (!b || state.tab !== "history") return;
+  const d = b.dataset;
+  if (d.pastTrip) return openPastTrip(d.pastTrip);
+  if (d.histYear != null) state.historyYear = d.histYear;
+  else if (d.histOpen) { if (!hist.open.delete(d.histOpen)) hist.open.add(d.histOpen); }
+  else if (d.histDetail) hist.detail = d.histDetail === "1";
+  else if (d.histSort) { hist.dir = hist.sort === d.histSort ? -hist.dir : 1; hist.sort = d.histSort; }
+  else if (d.histSearch != null) { hist.search = !hist.search; hist.q = ""; }
+  else return;
+  // Drawn again: the same button keeps the keyboard's focus.
+  const key = Object.keys(d).find((k) => k.startsWith("hist")), attr = `data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+  renderAgencies();
+  if (d.histSearch != null && hist.search) $("hist-q")?.focus();
+  else $("agencies").querySelector(`[${attr}="${CSS.escape(d[key])}"]`)?.focus({ preventScroll: true });
+});
+on("agencies", "input", (e) => {
+  if (e.target.id !== "hist-q") return;
+  hist.q = e.target.value;
+  // Only the list, so the field keeps its focus; the page is then as drawn.
+  $("hist-list").innerHTML = histListHtml(journeysOf(histYearList()));
+  paneHtml.set($("agencies"), historyHtml());
+});
+
+// ---------- History on the map ----------
+// The rides along the track, in each railroad's color, while History is open:
+// all of them, or the one trip whose page it is. The map is then the
+// rider's own, at every zoom: the trains, stations, track, work and the rest
+// of the live map are put away, and come back as they were when it closes.
+let histOnly = false;   // the live map is put away
+let histTimer = 0, histDrawn = null, histFramed = null; // what's drawn, and what was framed
+const histHid = new Map(); // layer -> its visibility on the live map
+const liveLayer = (id) => id.startsWith("tt-") && id !== "tt-state-borders";
+// What the rest of the page shows or hides meanwhile is kept for then.
+const setLayout = map.setLayoutProperty.bind(map);
+map.setLayoutProperty = (id, prop, value, ...rest) => {
+  if (!histOnly || prop !== "visibility" || !liveLayer(id)) return setLayout(id, prop, value, ...rest);
+  histHid.set(id, value);
+  return map;
+};
+// Trains drawn car by car are put away with their layer: nothing to tap.
+const carsHit = trainCars.hit.bind(trainCars);
+trainCars.hit = (...args) => (histOnly ? null : carsHit(...args));
+function putLiveMapAway(away) {
+  document.body.classList.toggle("hist-map", away);
+  if (away) {
+    for (const id of map.getLayersOrder()) {
+      if (!liveLayer(id)) continue;
+      const now = map.getLayoutProperty(id, "visibility") ?? "visible";
+      if (!histHid.has(id)) histHid.set(id, now);
+      if (now !== "none") setLayout(id, "visibility", "none");
     }
-    rows += legs.length > 1 ? journeyCard(legs) : tripRowHome(legs[0]);
+    if (!histOnly) { popup.remove(); map.getCanvas().style.cursor = ""; }
+  } else if (histOnly) {
+    for (const [id, was] of histHid) if (map.getLayer(id)) setLayout(id, "visibility", was);
+    histHid.clear();
   }
-  return head + stats + mostHtml + tops + rows;
+  histOnly = away;
+}
+function histMapSoon() { clearTimeout(histTimer); histTimer = setTimeout(drawHistMap, 60); }
+function drawHistMap() {
+  const open = state.tab === "history" && !(state.selected || state.station || state.railroad || state.work) && (isPhone || !panelAway) && signedInHere();
+  const list = open ? pastTripLegs(state.pastTrip) || histYearList() : [];
+  const show = list.length > 0, scope = `${state.pastTrip || ""}|${state.historyYear}`;
+  if (!show) histFramed = null;
+  if (!show && !histOnly && !map.getSource("hist")) return;
+  if (!map.getLayer("tt-trains")) return void (histTimer = setTimeout(drawHistMap, 400)); // the map is still loading
+  putLiveMapAway(show);
+  const rides = list.map((r) => [r, tripPath(r)?.coords]).filter(([, p]) => p);
+  const sig = rides.map(([r, p]) => `${r.id}:${p.length}`).join();
+  if (sig !== histDrawn || !map.getSource("hist")) {
+    const features = rides.map(([r, coordinates]) => ({ type: "Feature", properties: { color: histRr(r.agency).color }, geometry: { type: "LineString", coordinates } }));
+    // Each station once, named as the zoom allows.
+    const stops = new Map();
+    for (const [r, p] of rides) {
+      for (const [key, name, coordinates] of [[r.from_key, r.from_name, p[0]], [r.to_key, r.to_name, p[p.length - 1]]]) {
+        const id = stationOfTrip(key, name, r.agency), had = stops.get(id);
+        if (had) had.properties.n++;
+        else stops.set(id, { type: "Feature", properties: { name: histName(stationLabel(id) || name), n: 1, color: histRr(r.agency).color }, geometry: { type: "Point", coordinates } });
+      }
+    }
+    const data = { type: "FeatureCollection", features: [...features, ...stops.values()] };
+    if (map.getSource("hist")) map.getSource("hist").setData(data);
+    else addHistLayers(data);
+    histDrawn = sig;
+  }
+  if (show && histFramed !== scope && rides.length && !isAway()) {
+    histFramed = scope;
+    const box = new maplibregl.LngLatBounds();
+    for (const [, p] of rides) for (const c of p) box.extend(c);
+    map.fitBounds(box, { padding: isPhone ? 24 : 70, maxZoom: 11, duration: 900 });
+  }
+}
+function addHistLayers(data) {
+  const dark = document.documentElement.dataset.theme === "dark";
+  const line = { type: "line", source: "hist", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" } };
+  const point = { source: "hist", filter: ["==", ["geometry-type"], "Point"] };
+  map.addSource("hist", { type: "geojson", data });
+  map.addLayer({ id: "hist-glow", ...line, paint: { "line-color": ["get", "color"], "line-width": 9, "line-opacity": 0.22, "line-blur": 5 } });
+  map.addLayer({ id: "hist-line", ...line, paint: { "line-color": ["get", "color"], "line-width": 2.5 } });
+  map.addLayer({ id: "hist-dot", type: "circle", ...point, paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-width": 2, "circle-stroke-color": ["get", "color"] } });
+  map.addLayer({ id: "hist-name", type: "symbol", ...point, minzoom: 4,
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-variable-anchor": ["bottom", "top", "left", "right"], "text-radial-offset": 0.8, "symbol-sort-key": ["-", 0, ["get", "n"]] },
+    paint: { "text-color": dark ? "#fff" : "#1c1c1e", "text-halo-color": dark ? "#0c0c0d" : "#fff", "text-halo-width": 1.6 } });
+}
+map.on("style.load", histMapSoon); // light to dark: the layers are new
+
+// ---------- A past trip's page ----------
+// A train's page, as that day was: the same header, status row and stops,
+// with the track and the weather at the rider's two stations, their notes,
+// and their other rides on the line.
+const pastTripLegs = (id) => (id && journeysOf(account?.taken?.() || []).find((j) => j.some((r) => r.id === id))) || null;
+
+// The weather at a place at a time: what it was, or what's forecast, from
+// Open-Meteo, which is sent the station's coordinates and the day. Left out
+// unless config.js turns it on.
+const WEATHER = Boolean(window.TRAINSHEET_WEATHER);
+const WEATHER_CREDIT = `${T("Weather by")} <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.`;
+// WMO weather codes, in words.
+function skyWords(code) {
+  if (code <= 3) return T(["clear", "mostly clear", "partly cloudy", "cloudy"][code]);
+  if (code <= 48) return T("fog");
+  if (code <= 57) return T("drizzle");
+  if (code <= 67 || (code >= 80 && code <= 82)) return T([61, 80].includes(code) ? "light rain" : [65, 82].includes(code) ? "heavy rain" : "rain");
+  if (code <= 77 || code === 85 || code === 86) return T([71, 85].includes(code) ? "light snow" : [75, 86].includes(code) ? "heavy snow" : "snow");
+  return T("thunderstorms");
+}
+const skies = new Map(); // "lat,lon|day" -> its hours, null until they're in
+function weatherAt(place, ms) {
+  if (!WEATHER || !place || !Number.isFinite(ms)) return "";
+  const hour = new Date(Math.round(ms / 3600000) * 3600000), day = hour.toISOString().slice(0, 10);
+  const lat = place.lat.toFixed(2), lon = place.lon.toFixed(2), key = `${lat},${lon}|${day}`;
+  if (!skies.has(key)) {
+    skies.set(key, null);
+    const past = ms < Date.now() - 6 * 86400000; // the archive runs a few days behind
+    fetch(`https://${past ? "archive-api.open-meteo.com/v1/archive" : "api.open-meteo.com/v1/forecast"}?latitude=${lat}&longitude=${lon}&start_date=${day}&end_date=${day}&hourly=temperature_2m,weather_code&timezone=GMT`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.hourly) { skies.set(key, d.hourly); renderDetail(); } })
+      .catch(() => {});
+  }
+  const h = skies.get(key), c = h?.temperature_2m?.[hour.getUTCHours()];
+  if (c == null) return "";
+  const km = state.units === "km";
+  return `${Math.round(km ? c : c * 1.8 + 32)}°${km ? "C" : "F"}, ${skyWords(h.weather_code[hour.getUTCHours()])}`;
+}
+// Under a stop's name: its track, on the sign departures have, and the weather.
+const stopUnder = (track, sky) => (track || sky ? `<span class="stop-under">${track ? `<span class="trk">${esc(T("Track {n}", { n: track }))}</span>` : ""}${sky ? `<span>${esc(sky)}</span>` : ""}</span>` : "");
+
+// A tracked train's stops: where the rider got on, kept in the list when the
+// stops before the train fold away, and what's under it and their own stop.
+function boardedAt(t, rec, dest) {
+  const i = rec?.fromKey ? t.stops.findIndex((s) => s.key === rec.fromKey) : -1;
+  return i < dest ? i : -1;
+}
+const trackOf = (s) => String(s?.track ?? "").trim() || null; // (Amtrak's may be a space)
+const riderStop = (t, s, leaving) => stopUnder(trackOf(s), weatherAt(tripPlace(s.key, s.name, t.agency), Date.parse((leaving && s.dep) || s.time || s.scheduled)));
+
+function openPastTrip(id) {
+  if (!pastTripLegs(id)) return;
+  clearInterval(predictionTimer);
+  leavePage({ trip: id });
+  Object.assign(state, { selected: null, station: null, predictions: null, car: null, railroad: null, line: null, work: null, pastTrip: id });
+  syncBack();
+  setFollow(false);
+  setUrlSelection();
+  applySelectionFilter();
+  showDetailView(true);
+  renderAll(); // (its page too)
+  if (isPhone) setSheet("");
+}
+function rideBoard(r) {
+  const known = ["from", "to"].some((end) => rideLate(r, end) != null);
+  const row = (end) => {
+    const from = end === "from", key = r[`${end}_key`], name = r[`${end}_name`], at = Date.parse(from ? r.depart_at : r.arrive_at);
+    if (!name) return "";
+    const late = rideLate(r, end), sid = stationOfTrip(key, name, r.agency), tz = histTz(r, end);
+    const link = state.stations.has(sid) ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: histName(name) }))}"` : "";
+    return `<li class="${from ? "ride-from" : "dest"}${late >= LATE_MIN ? " delayed" : ""}${link ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(histName(name))}${stopUnder(r.ride?.[end]?.track, weatherAt(tripPlace(key, name, r.agency), at))}</span><span class="time current">${esc(histClock(at, tz)) || "—"}</span>${known ? `<span class="time estimated">${late == null ? "" : esc(histClock(Date.parse(r.ride[end].due), tz))}</span>` : ""}</li>`;
+  };
+  const rows = row("from") + row("to");
+  return rows && `<div class="stops-scroll train-board${known ? " two-times" : ""}">
+    <div class="board-head"><span>${T("Station")}</span><span>${T(known ? "Actual" : "Time")}</span>${known ? `<span>${T("Scheduled")}</span>` : ""}</div>
+    <ol class="stops tracked-leg" style="--line-color:${histRr(r.agency).color}">${rows}</ol></div>`;
+}
+// The rider's rides on a line, as a train's track record is.
+function lineRides(r) {
+  const rides = r.route ? account.taken().filter((x) => x.agency === r.agency && x.route === r.route) : [];
+  if (rides.length < 2) return "";
+  const known = rides.map((x) => [x, rideLate(x, "to")]).filter(([, m]) => m != null), on = known.filter(([, m]) => m <= ON_TIME_MIN).length;
+  const worst = known.reduce((w, k) => (!w || k[1] > w[1] ? k : w), null), far = rides.reduce((m, x) => m + tripMeters(x), 0);
+  const tiles = [worst && statTile(`${on}/${known.length}`, esc(T("within {n} min", { n: ON_TIME_MIN })), on >= known.length * 0.8 ? "good" : "warn"),
+    far && statTile(histDist(far), esc(T("ridden"))),
+    worst && statTile(Math.max(0, worst[1]), esc(T("worst, {day}", { day: histDay(worst[0].service_date, { month: "short", day: "numeric" }) })), worst[1] > 30 ? "bad" : worst[1] > ON_TIME_MIN ? "warn" : "good")].filter(Boolean);
+  return tiles.length ? rrSection("line-rides", T("Your {line} rides", { line: r.route }), rides.length, `<div class="history"><div class="rr-stats">${tiles.join("")}</div></div>`) : "";
+}
+function renderPastTrip() {
+  const legs = pastTripLegs(state.pastTrip), el = $("train-detail");
+  if (!legs) return;
+  const r = legs[0], last = legs[legs.length - 1], a = histRr(r.agency), t = histTrain(r), one = legs.length === 1;
+  if (state.car?.page && state.car.id === t.id) return renderModelPage(t, el);
+  const top = el.scrollTop, shown = el.querySelector(".train-hero .consist-strip"), left = shown?.scrollLeft || 0;
+  const line = r.route && !singleLine(r.agency) ? `data-open-line="${esc(r.route)}" data-line-railroad="${esc(r.agency)}"` : `data-railroad="${esc(r.agency)}"`;
+  const title = one ? `${r.number ? plate(r.number, a.color) : ""} <h2><button type="button" class="hero-link" ${line}>${escTitle(r.route || a.name)}</button></h2>`
+    : `${legs.map((x) => plate(x.number || histRr(x.agency).short, histRr(x.agency).color)).join(" ")} <h2>${esc(Tn(legs.length, "1 train", "{n} trains"))}</h2>`;
+  const from = histName(r.from_name), to = histName(last.to_name);
+  const hero = `<div class="hero train-hero">
+      <div class="train-id">
+        ${!one || r.route ? `<button type="button" class="agency-name hero-link" data-railroad="${esc(r.agency)}"><span>${railroadMark(r.agency)}${esc(a.short || a.name)}</span></button>` : ""}
+        <div class="hero-title">${title}</div>
+      </div>
+      ${from || to ? `<p class="od">${esc(from)}${from && to ? `<span class="arrow">→</span>` : ""}${to ? `<strong>${esc(to)}</strong>` : ""}</p>` : ""}
+      ${one ? consistSection(t) : ""}
+    </div>`;
+  const far = legs.reduce((m, x) => m + tripMeters(x), 0), took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
+  const day = histDay(r.service_date, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const sums = [took > 0 ? fmtSpan(took) : "", far ? histDist(far) : ""].filter(Boolean).join(" · ");
+  const facts = `<div class="train-next hero-actions">
+      <div class="next-place">${sums ? `<span>${esc(day)}</span><strong>${esc(sums)}</strong>` : `<strong>${esc(day)}</strong>`}</div>
+      <button type="button" class="btn primary small" data-trip-edit="${esc(r.id)}">${T("Edit")}</button>
+    </div>`;
+  const arrived = histClock(Date.parse(last.arrive_at), histTz(last, "to")), late = lateText(histLate(legs));
+  const status = arrived ? `<div class="train-status"><div class="train-report"><span class="ft-note">${esc(T("Arrived {time}", { time: arrived }))}</span>${late.text ? `<span class="pill ${late.cls}">${esc(late.text)}</span>` : ""}</div></div>` : "";
+  const boards = legs.map((x, i) => {
+    const board = rideBoard(x);
+    if (one) return board && rrSection("stops", T("Your ride"), null, board);
+    const wait = i ? Date.parse(x.depart_at) - Date.parse(legs[i - 1].arrive_at) : 0;
+    return `<section class="rr-sec trip-train">${wait > 0 ? `<p class="stops-hint">${esc(T("{time} between trains", { time: fmtSpan(wait) }))}</p>` : ""}<h3 class="section-title">${x.number ? plate(x.number, histRr(x.agency).color, "xs") : ""} ${esc(x.route || histRr(x.agency).name)}</h3>${board}</section>`;
+  });
+  const notes = [...new Set(legs.map((x) => x.notes).filter(Boolean))];
+  renderParts(el, `trip:${r.id}`, [hero, facts, status, ...boards,
+    notes.length ? rrSection("trip-notes", T("Notes"), null, notes.map((n) => `<p class="trip-notes">${esc(n)}</p>`).join("")) : "",
+    one ? onBoardFor(t) : "", one ? lineRides(r) : "",
+    arrived ? `<p class="history-note">${T("Times are local to each station.")}${WEATHER ? ` ${WEATHER_CREDIT}` : ""}</p>` : ""]);
+  el.scrollTop = top;
+  const strip = el.querySelector(".consist-strip");
+  if (strip && strip !== shown) {
+    strip.scrollLeft = left;
+    bindConsistIndicator(strip);
+  }
 }
 
 function tripRowHome(r) {
@@ -4230,6 +4593,7 @@ for (const type of ["pointerup", "pointercancel"]) {
 // color in its logo; a station's page, which several railroads share, has
 // none, nor do the lists.
 function pageWash() {
+  if (state.pastTrip) return histRr(pastTripLegs(state.pastTrip)?.[0].agency).color;
   if (state.station || state.railroad && !state.line && !state.car?.page) return null;
   return AGENCIES[state.railroad || state.trains.get(state.selected)?.agency]?.color || null;
 }
@@ -4249,6 +4613,8 @@ function renderDetail() {
 function drawDetail() {
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
+  histMapSoon();
+  if (state.pastTrip) return renderPastTrip();
   if (state.work) return renderWork();
   if (state.railroad) return renderRailroad();
   if (state.station) return renderStation();
@@ -4363,14 +4729,17 @@ function trainStops(t) {
   const at = ahead >= 0 && t.stops[ahead].here;
   const from = at ? ahead : ahead - 1;
   const leg = (i) => dest < 0 ? ""
-    : i === dest ? " dest" : i > dest ? " beyond" : i === from ? " ride-from" : i < from ? " before" : " ride";
+    : i === dest ? " dest" : i > dest ? " beyond" : i === boarded && i < from ? " ride-from boarded" : boarded >= 0 && i > boarded && i < from ? " ride" : i === from ? " ride-from" : i < from ? " before" : " ride";
   const likely = likelyDelays(t);
   // Keep the last station in view when it anchors the tracked portion.
   const earlier = Math.max(0, dest >= 0 ? from : ahead);
   const expanded = pastOpen.has(t.id);
+  // The rider's own stop stays in the list when the ones around it fold.
+  const boarded = boardedAt(t, rec, dest);
+  const folded = earlier - (boarded >= 0 && boarded < earlier && !expanded ? 1 : 0);
   // The stops already passed fold into the list's first row.
-  const fold = earlier ? `<button type="button" class="earlier" data-fold-past aria-expanded="${expanded}">${
-    expanded ? T("Hide earlier stops") : Tn(earlier, "Show {n} earlier stop", "Show {n} earlier stops")}</button>` : "";
+  const fold = folded ? `<button type="button" class="earlier" data-fold-past aria-expanded="${expanded}">${
+    expanded ? T("Hide earlier stops") : Tn(folded, "Show {n} earlier stop", "Show {n} earlier stops")}</button>` : "";
   // Two kinds of time: Live, the railroad's own, and Estimated, Trainsheet's
   // from the train's past trips. A train with no live times has the one
   // column, Estimated: from its past trips, or else its timetable.
@@ -4378,7 +4747,7 @@ function trainStops(t) {
     s.time && (!t.estimated || t.delayMin != null || !s.scheduled || Date.parse(s.time) !== Date.parse(s.scheduled)));
   const two = predicted && Boolean(likely?.size);
   const rows = t.stops.map((s, i) => {
-    if (!expanded && i < earlier) return "";
+    if (!expanded && i < earlier && i !== boarded) return "";
     const guess = likely?.get(s.key);
     const guessAt = guess && estimatedAt(s, guess.min, i === t.stops.length - 1);
     const guessLate = Boolean(guess) && lateText(guess.min).cls !== "good";
@@ -4389,14 +4758,14 @@ function trainStops(t) {
     // Each stop opens its station's page ("back" returns to this train).
     const sid = s.key && state.stationOfKey?.get(s.key);
     const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
-    return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${late ? " delayed" : ""}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(s.name)}</span>${times}</li>`;
+    return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${late ? " delayed" : ""}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(s.name)}${dest >= 0 && (i === boarded || i === dest) ? riderStop(t, s, i === boarded) : ""}</span>${times}</li>`;
   }).join("");
   const estimatedHead = `<span title="${esc(likely?.size ? T("From this train's past trips") : T("From the railroad's timetable"))}">${T("Estimated")}</span>`;
   const board = `<div class="stops-scroll train-board${two ? " two-times" : ""}">
     <div class="board-head"><span>${T("Station")}</span>${predicted ? `<span>${T("Live")}</span>` : ""}${two || !predicted ? estimatedHead : ""}</div>
     ${fold}<ol class="stops${dest >= 0 ? " tracked-leg" : ""}" style="--line-color:${dest >= 0 ? esc(lineColor) : "var(--accent)"}">${rows}</ol>
   </div>`;
-  return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board);
+  return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board + (WEATHER && dest >= 0 ? `<p class="history-note">${WEATHER_CREDIT}</p>` : ""));
 }
 
 // The train's number flips into its plate character by character, like a
@@ -5705,8 +6074,9 @@ function checkTracked() {
         rec.eta = Date.parse(stop.time) || rec.eta;
         rec.stopName = stop.name;
       }
+      noteRide(rec, t, stop);
       if (stop && hasArrived(t, stop)) {
-        finishRide(rec, Date.parse(stop.time) || now);
+        finishRide(rec, Math.min(Date.parse(stop.arr || stop.time) || now, now)); // (a stop held at overnight lists when it leaves)
         untrack(rec.id, T("{train} arrived at {place}.", { train: trainLabel(rec), place: stop.name }));
         continue;
       }
@@ -5723,6 +6093,25 @@ function checkTracked() {
   if (changed) saveTracked();
 }
 
+// When a tracked ride's two stops were due, and their tracks, as the train
+// goes: kept with the trip (js/account.js, logRide). A railroad that gives
+// no timetable gives how late the train is, at each stop or (its lateness
+// at a stop only until it has left it) now.
+function noteRide(rec, t, stop) {
+  if (rec.riding === false) return;
+  const note = (end, s, at, sched) => {
+    const was = rec.ride?.[end];
+    const due = Date.parse(sched || "") || (s.lateSec != null && at ? at - s.lateSec * 1000 : null) || (s.status !== "past" && t.delayMin != null && at ? at - t.delayMin * 60000 : null) || was?.due || null;
+    const track = trackOf(s) || was?.track || null;
+    if (due || track) rec.ride = { ...rec.ride, [end]: { due, track } };
+  };
+  const from = rec.fromKey && t.stops?.find((s) => s.key === rec.fromKey);
+  if (from) {
+    rec.departAt = Date.parse(from.dep || from.time) || rec.departAt; // as it's now expected, or as it was
+    note("from", from, rec.departAt, from.schDep || from.scheduled);
+  }
+  if (stop) note("to", stop, Date.parse(stop.arr || stop.time), stop.schArr || stop.scheduled);
+}
 // Tracking a train: to the stop chosen (or its last). A rider who says
 // they're riding it names where they got on (the sheet, or their planned
 // trip); only rides go to their trips, and only once it's clear they took it
@@ -5966,7 +6355,7 @@ function startFromSheet() {
   if (!rec) return startTracking(t, sh.key, { fromKey: sh.from, riding: sh.riding, confirmed: sh.confirmed });
   const stop = t.stops?.find((s) => s.key === sh.key);
   const from = sh.riding ? t.stops?.find((s) => s.key === sh.from) || boardingGuess(t) : null;
-  Object.assign(rec, { stopKey: stop?.key || null, stopName: stop?.name || null, eta: stop ? Date.parse(stop.time) : null, riding: sh.riding, ...rideFrom(from && from !== stop ? from : null) });
+  Object.assign(rec, { stopKey: stop?.key || null, stopName: stop?.name || null, eta: stop ? Date.parse(stop.time) : null, riding: sh.riding, ride: null, ...rideFrom(from && from !== stop ? from : null) });
   saveTracked();
   checkTracked();
   renderAll();
@@ -6552,7 +6941,7 @@ function renderAll() {
   if (state.query.trim() || filtersOn()) scheduleResults();
   else renderResults();
   renderCredits();
-  if (state.selected || state.station || state.railroad || state.work) renderDetail();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) renderDetail();
   // A line opened before its trains loaded is traced once they have.
   if (state.railroad && focusCache.key !== `${state.railroad}|${state.line || ""}|${state.line ? lineColor(state.railroad, state.line) : AGENCIES[state.railroad].color}`) applyFocus();
 }
@@ -6659,6 +7048,7 @@ function showDetailView(open) {
   if (open) putPanelAway(false);
   if (!open && $("view-list").hidden) pageIn($("agencies"));
   if (!open) pageKeys.delete($("train-detail")); // the next page opened comes in anew
+  histMapSoon();
   $("view-list").hidden = open;
   $("view-train").hidden = !open;
   $("follow-btn").hidden = !state.selected;
@@ -6781,10 +7171,14 @@ function selectStation(id, { fly = true } = {}) {
 // Amtrak opened from every railroad goes back to "All railroads".
 const trail = []; // { train } | { station } | { railroad, line } | { work }
 const pageOpen = () => (state.selected ? { train: state.selected } : state.station ? { station: state.station }
-  : state.work ? { work: state.work } : state.railroad ? { railroad: state.railroad, line: state.line || null } : null);
-const samePage = (a, b) => Boolean(a && b) && a.train === b.train && a.station === b.station && a.work === b.work && a.railroad === b.railroad && (a.line || null) === (b.line || null);
+  : state.work ? { work: state.work } : state.railroad ? { railroad: state.railroad, line: state.line || null } : state.pastTrip ? { trip: state.pastTrip } : null);
+const samePage = (a, b) => Boolean(a && b) && a.trip === b.trip && a.train === b.train && a.station === b.station && a.work === b.work && a.railroad === b.railroad && (a.line || null) === (b.line || null);
 // Before a page opens: the one it's opened from goes on the trail.
 function leavePage(next) {
+  keepOnTrail(next);
+  state.pastTrip = next.trip || null;
+}
+function keepOnTrail(next) {
   if (goingBack) return;
   const from = pageOpen();
   if (!from) return void (trail.length = 0); // opened from a list: nothing before it
@@ -6802,6 +7196,7 @@ function backLabel() {
     const p = trail[i], t = p.train && state.trains.get(p.train), st = p.station && state.stations.get(p.station);
     if (t) return t.number ? T("Train {n}", { n: t.number }) : trainTitle(t);
     if (st) return st.name;
+    if (p.trip) return T("Trip");
     if (p.work && works.some((w) => w.id === p.work)) return T("Construction");
     // (Its name in full, cut short if long: Trenitalia Regionale's short
     // name is "Regionale", which is also its busiest line's.)
@@ -6829,7 +7224,9 @@ function closeDetailTo() {
   closeTrackSheet();
   // The last page on the trail that's still there (a train may have
   // finished its run since).
+  state.pastTrip = null;
   for (let back; (back = trail.pop());) {
+    if (back.trip && pastTripLegs(back.trip)) return openPastTrip(back.trip);
     if (back.train && state.trains.has(back.train)) return select(back.train, { fly: false });
     if (back.station && state.stations.has(back.station)) return selectStation(back.station, { fly: false });
     if (back.railroad && AGENCIES[back.railroad]) return openRailroad(back.railroad, { fly: false, line: back.line || null });
@@ -6983,16 +7380,16 @@ map.on("click", (e) => {
   // page steps back to the country's page, and the country's page, tapped
   // out of, leaves the country.
   if (ovFocus && openCountry && openCountry !== "*" && !isAway()) {
-    if (state.selected || state.station || state.railroad || state.work) return goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) return goHome();
     if (countryPageShown()) return leaveCountry({ away: true });
   }
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   putPanelAway(true);
 });
 
 function goHome() {
   trail.length = 0; // home, not the page before
-  Object.assign(state, { station: null, railroad: null, line: null, car: null, work: null });
+  Object.assign(state, { station: null, railroad: null, line: null, car: null, work: null, pastTrip: null });
   setFollow(false);
   closeDetail();
 }
@@ -7083,7 +7480,7 @@ function openCar(fig) {
   const i = Number(fig.dataset.car);
 
   // On a line's page, the cars are its typical train's.
-  const id = state.selected || (state.line ? fleetTrain(state.railroad, state.line).id : null);
+  const id = state.selected || (state.pastTrip ? `past:${state.pastTrip}` : state.line ? fleetTrain(state.railroad, state.line).id : null);
   state.car = state.car?.id === id && state.car.i === i ? null : { id, i, page: false };
   renderDetail();
 }
@@ -7100,6 +7497,8 @@ function openStop(li) {
   selectStation(li.dataset.stopStation); // Back from it goes to the train (the trail)
 }
 on("train-detail", "click", (e) => {
+  const edit = e.target.closest("[data-trip-edit]");
+  if (edit) return loadAccount().then((a) => a?.editTrip(edit.dataset.tripEdit));
   const work = e.target.closest("[data-work]");
   if (work) return openWork(work.dataset.work);
   if (e.target.closest("[data-fold-past]")) {
@@ -7272,7 +7671,7 @@ on("search-cancel", "click", () => {
   if (isPhone) setSheet("");
 });
 function focusSearch() {
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   if (openCountry && openCountry !== "*") closeCountryPage();
   putPanelAway(false);
   if (state.tab !== "browse") setTab("browse");
@@ -7386,11 +7785,6 @@ on("recents", "click", (e) => {
   else openLine(id.slice(0, id.indexOf("|")), id.slice(id.indexOf("|") + 1));
 });
 
-on("agencies", "change", (e) => {
-  if (!e.target.matches("[data-history-year]")) return;
-  state.historyYear = e.target.value;
-  renderAgencies();
-});
 on("list-top", "click", (e) => {
   if (!e.target.closest("[data-country-back]")) return;
   // Out of a picked country's page: out of the country.
@@ -7429,7 +7823,6 @@ on("agencies", "click", (e) => {
   if (taken) return account?.markTaken(taken.dataset.tripTaken);
   const trip = e.target.closest("[data-trip]");
   if (trip) return loadAccount().then((a) => a?.editTrip(trip.dataset.trip));
-  if (e.target.closest("[data-history-year]")) return;
   const histStation = e.target.closest("[data-station]");
   if (histStation) return selectStation(histStation.dataset.station);
   if (e.target.closest("[data-all-railroads]")) {
@@ -7633,7 +8026,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (sheet) return toggleShortcuts(false);
     if (!$("settings-menu").hidden || typing) return; // closes the menu / clears the search
-    if (state.selected || state.station || state.railroad || state.work) goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
     return;
   }
   if (typing) return;
@@ -7650,7 +8043,7 @@ document.addEventListener("keydown", (e) => {
     case "?":
       return toggleShortcuts();
     case "b": case "B":
-      if (state.selected || state.station || state.railroad || state.work) closeDetail();
+      if (state.selected || state.station || state.railroad || state.work || state.pastTrip) closeDetail();
       break;
     case "f": case "F":
       if (open) $("follow-btn").click();
@@ -7953,6 +8346,7 @@ function loadAccount() {
     tripsChanged() {
       trackPlanned();
       renderAgencies();
+      if (state.pastTrip) pastTripLegs(state.pastTrip) ? renderDetail() : closeDetail(); // edited, or deleted
       renderResults(); // Browse's ticks on the trains added
     },
   })).then((a) => (account = a)).catch((e) => {

@@ -1467,11 +1467,107 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .home-row .home-row-text .sub { font-size: var(--fs-sm); letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row:has(.sub) { padding-top: 9px; padding-bottom: 9px; }
 
-/* History: the numbers, the train ridden most, favorites, every trip. */
-.hist-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
 .rr-stat strong small { margin: 0 3px 0 2px; font-size: var(--fs-base); font-weight: 600; color: var(--muted); }
-.hist-most { margin-top: 10px; padding: 12px 14px 13px; border-radius: var(--r-xl); background: var(--group); }
-.hm-label { font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---------- History ----------
+ * Cards of a rider's numbers, then every trip; the rides on the map. */
+.hist { padding-bottom: 20px; }
+.hist-years { display: flex; gap: 4px; margin: 0 -4px 12px; }
+.hist-chip { flex: none; min-height: 34px; padding: 0 13px; border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-base); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.hist-chip:hover { color: var(--text); }
+.hist-chip[aria-pressed="true"] { background: var(--fill); color: var(--text); font-weight: 600; }
+.hist-chip span { margin-left: 5px; color: var(--muted); }
+.hist :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.hist-card { position: relative; display: block; margin: 0 0 12px; padding: 18px 18px 16px; border: 0; border-radius: var(--r-xl); color: #fff; font: inherit; text-align: left; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); }
+.hist-card h2, .hist-card p, .hist-card dl, .hist-card dd, .hist-card h4 { margin: 0; }
+.hist-pass { background: radial-gradient(120% 90% at 0% 100%, #14796f 0%, transparent 62%), radial-gradient(90% 80% at 100% 100%, #3d6f8f 0%, transparent 60%), #06283a; }
+.hist-late { background: radial-gradient(110% 100% at 0% 0%, #b03318 0%, transparent 65%), radial-gradient(90% 90% at 100% 100%, #7a3a17 0%, transparent 65%), #4a0f12; }
+.hist-ontime { background: radial-gradient(110% 100% at 0% 0%, #1d8a4b 0%, transparent 65%), #0c3b26; }
+.hist-line { color: #2b2413; background: radial-gradient(100% 100% at 100% 0%, #fff3d6 0%, transparent 65%), radial-gradient(110% 100% at 0% 100%, #f0c987 0%, transparent 70%), #f6dfb4; }
+.hist-pass h2 { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; }
+.hist-who { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.78); }
+/* Both rows on the same columns: Distance starts where Stations does. */
+.hist-facts { display: grid; grid-template-columns: 1.45fr 1fr 1fr; gap: 0 12px; margin-top: 18px !important; }
+.hist-facts:not(.three) .hist-fact + .hist-fact { grid-column: span 2; }
+.hist-facts.three { margin-top: 14px !important; }
+.hist-fact dt { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.78); white-space: nowrap; }
+.hist-fact dd { font-family: var(--font-rounded); font-size: 34px; font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-facts.three dd { font-size: var(--fs-title); }
+.hist-sub { font-size: var(--fs-base); opacity: 0.8; }
+/* The stub's perforation, a notch at each edge as on a punched ticket. */
+.hist-tear { position: relative; height: 18px; margin: 14px -18px 12px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.42) 50%, transparent 0) center / 10px 1.5px repeat-x; background-clip: content-box; padding: 0 18px; }
+.hist-tear::before, .hist-tear::after { content: ""; position: absolute; top: 0; width: 9px; height: 18px; background: var(--hist-behind); }
+.hist-tear::before { left: 0; border-radius: 0 9px 9px 0; }
+.hist-tear::after { right: 0; border-radius: 9px 0 0 9px; }
+.hist { --hist-behind: #ececf1; }
+:root[data-theme="dark"] .hist { --hist-behind: #161618; }
+.hist-huge { font-family: var(--font-rounded); font-size: 68px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.hist-big { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
+.hist-name-big { font-family: var(--font-display); font-size: 34px; font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; }
+.hist-more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; margin-top: 14px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: color-mix(in srgb, currentColor 13%, transparent); box-shadow: inset 0 0 0 0.5px color-mix(in srgb, currentColor 26%, transparent); color: inherit; font: inherit; font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+.hist-more:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.hist-tear + .hist-more { margin-top: 0; }
+.hist-more svg { transition: transform var(--t-mid) ease; }
+.hist-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hist-extra { padding: 14px 2px 2px; }
+.hist-extra h4 { margin: 16px 0 6px !important; font-size: var(--fs-sm); font-weight: 600; opacity: 0.8; }
+.hist-list > div { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; font-size: var(--fs-sm); }
+.hist-list dt { flex: none; opacity: 0.8; }
+.hist-list dd { text-align: right; font-weight: 600; }
+.hist-list small { display: block; font-size: var(--fs-xs); font-weight: 400; opacity: 0.8; }
+.hist-bars { margin: 0; padding: 0; list-style: none; }
+.hist-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 5px 0; font-size: var(--fs-sm); }
+.hist-bars span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-bars span + span { font-weight: 600; font-variant-numeric: tabular-nums; }
+.hist-bars i { grid-column: 1 / -1; height: 4px; border-radius: var(--r-xs); background: currentColor; opacity: 0.6; }
+.hist-months { display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: 4px; font-size: var(--fs-2xs); text-align: center; }
+.hist-months b { display: block; font-weight: 600; }
+.hist-months i { display: block; min-height: 2px; margin: 2px 0 4px; border-radius: var(--r-xs); background: rgba(255, 255, 255, 0.75); }
+.hist-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.hist-mini { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 14px 16px; background: var(--group); color: var(--text); cursor: pointer; }
+.hist-mini:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 4%); }
+.hist-mini span { font-size: var(--fs-sm); color: var(--muted); }
+.hist-mini strong { font-size: var(--fs-body); font-weight: 600; line-height: 1.25; }
+
+.hist-past { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 10px; }
+.hist-past h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; }
+.hist-view { display: flex; padding: 2px; border-radius: var(--r-pill); background: var(--fill); }
+.hist-view button { display: grid; place-items: center; width: 40px; height: 32px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text); cursor: pointer; }
+.hist-view button[aria-pressed="true"] { background: var(--panel-solid); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+:root[data-theme="dark"] .hist-view button[aria-pressed="true"] { background: #636366; }
+.hist-tools { display: flex; align-items: center; gap: 6px; }
+.hist-find { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--fill); color: var(--text); cursor: pointer; }
+.hist-find[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.hist-sorts { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.hist-sorts::-webkit-scrollbar { display: none; }
+.hist-sorts .hist-chip { padding: 0 10px; font-size: var(--fs-sm); }
+.hist-input { box-sizing: border-box; width: 100%; height: 38px; margin-top: 10px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--text); font: inherit; font-size: var(--fs-md); }
+.hist-group { display: flex; align-items: baseline; justify-content: space-between; margin-top: 18px; padding-bottom: 8px; border-bottom: 0.5px solid var(--line); }
+.hist-group h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.hist-group span { font-size: var(--fs-sm); color: var(--muted); }
+.hist-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hist-row:hover .hist-name { color: var(--accent); }
+.hist-logo { flex: none; padding-top: 12px; }
+.hist-logo .rr-tile { width: 38px; height: 38px; border-radius: 10px; margin: 0; }
+.hist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 11px 0; border-bottom: 0.5px solid var(--line); }
+.hist-meta { display: flex; gap: 8px; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.hist-num { font-weight: 500; }
+.hist-codes { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; }
+.hist-meta time { margin-left: auto; }
+.hist-name { font-size: var(--fs-md); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.hist-name i { font-style: normal; font-weight: 400; }
+.hist-detail { display: flex; flex-direction: column; margin-top: 3px; font-size: var(--fs-sm); color: var(--muted); }
+.hist-detail b { font-weight: 600; }
+.hist-detail .late { color: var(--bad); }
+.hist-detail .ok { color: var(--good); }
+.hist-note { font-style: italic; }
+.hist-none { color: var(--muted); }
+@media (pointer: coarse) { .hist-chip, .hist-find { min-height: 44px; } .hist-find { width: 44px; height: 44px; } .hist-view button { height: 40px; width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .hist-more svg { transition: none; } }
+/* The rides are on the map: the countries' pins make way for them. */
+body.hist-map:not(.panel-away) :is(.ov-pins, .ov-near) { display: none; }
+/* The line's usual train, drawn. */
 .hm-cars {
   display: flex; align-items: flex-end; margin: 10px 0 8px; overflow: hidden; pointer-events: none;
   -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent);
@@ -1480,8 +1576,30 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .hm-cars .car svg { display: block; height: 36px; width: auto; color: var(--car-ink); }
 .hm-cars .car image { filter: brightness(var(--car-logo-dim)); }
 .hm-cars figcaption { display: none; }
-.hm-name { font-size: var(--fs-base); font-weight: 600; }
-.hm-sub { font-size: var(--fs-sm); color: var(--muted); }
+.hist-line .hm-cars { margin: 16px -18px 14px 0; }
+.hist-line .hm-cars .car svg { height: 46px; color: #2b2413; }
+
+/* A past trip's page, and a tracked train's stops: the train page's own
+   parts, with a stop's track and weather under its name. */
+.stop-under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 4px; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
+.train-board .stops li:has(.stop-under) { padding-block: 9px; }
+.train-board .stops li:has(.stop-under).link:hover .stop-under { text-decoration: none; }
+.stops li.boarded ~ li.ride-from::before { background: var(--line-color); }
+.train-hero .plate + .plate { margin-left: -3px; }
+.trip-train .section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.trip-train .stops-hint { margin: 0 0 10px; }
+.trip-notes { margin: 0; font-size: var(--fs-base); line-height: 1.4; }
+.trip-notes + .trip-notes { margin-top: 4px; }
+/* The name, its circle and its times share the first line; the track and the
+   weather have the second to themselves. */
+.train-board .stops li:has(.stop-under) { align-items: start; --at: 19px; }
+.stop-under { width: max-content; max-width: calc(var(--panel-w, 372px) - 60px); flex-wrap: nowrap; white-space: nowrap; }
+.stops li:has(.stop-under) .stop-dot { top: calc(var(--at) - 11px); }
+.stops li.ride-from:has(.stop-under)::before { background: linear-gradient(var(--line), var(--line)) center top / 2px var(--at) no-repeat, linear-gradient(var(--line-color), var(--line-color)) center bottom / 3px calc(100% - var(--at)) no-repeat; }
+.stops li.dest:has(.stop-under)::before { background: linear-gradient(var(--line-color), var(--line-color)) center top / 3px var(--at) no-repeat, linear-gradient(var(--line), var(--line)) center bottom / 2px calc(100% - var(--at)) no-repeat; }
+.stops li.ride-from:first-child:has(.stop-under)::before { top: var(--at); background: var(--line-color); }
+.stops li.dest:last-child:has(.stop-under)::before { bottom: auto; height: var(--at); background: var(--line-color); }
+.stops li.ride-from:has(.stop-under) .stop-dot::before { border-color: var(--line-color); }
 
 /* Signed out: what an account gives, and the ways in. */
 .so-hero { padding: 14px 12px 2px; text-align: center; }
@@ -1626,21 +1744,6 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .tk-then { color: var(--faint); font-weight: 400; margin: 0 1px; }
 .trip-card .jl { padding-top: 8px; border-top: 0.5px solid var(--line); }
 .journey-row .home-row-text { padding: 2px 0; }
-
-/* History: a trip with connections as a card of its own between the rows. */
-.journey-card {
-  display: block; width: 100%; box-sizing: border-box; margin: 8px 0; padding: 12px 14px 13px;
-  border: 0; border-radius: var(--r-card); background: var(--group); color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-.journey-card:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 4%); }
-.journey-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.jc-head { display: flex; flex-direction: column; min-width: 0; }
-.jc-head strong { font-size: var(--fs-base); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jc-head span { font-size: var(--fs-sm); color: var(--muted); }
-.group-title + .journey-card { margin-top: 0; }
-.journey-card + .home-row { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
-.home-row:has(+ .journey-card) { border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
-.journey-card + .home-row::before { display: none; }
 
 /* The site opens on the map, the panel put away from the first paint
  * (index.html, app.js): no flash of it before the page's script runs. */
