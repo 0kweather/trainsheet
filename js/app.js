@@ -4172,11 +4172,12 @@ for (const type of ["pointerup", "pointercancel"]) {
 
 // A railroad's, a line's or a train's page takes its colour: the whole panel
 // is tinted with it, evenly and faintly (design.css, .panel::before), so
-// every page looks like its subject. It's the railroad's color on a line's
-// and a train's page too, the one their headers have. A station's page, which
-// several railroads share, has none, nor do the lists.
+// every page looks like its subject: a line's, a train's and a car's have the
+// railroad's color, as their headers do. A railroad's own page is plain, its
+// color in its logo; a station's page, which several railroads share, has
+// none, nor do the lists.
 function pageWash() {
-  if (state.station) return null;
+  if (state.station || state.railroad && !state.line && !state.car?.page) return null;
   return AGENCIES[state.railroad || state.trains.get(state.selected)?.agency]?.color || null;
 }
 function applyWash() {
@@ -4249,7 +4250,7 @@ function fillPageBar() {
   const name = t ? `${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}` : esc(pageTitle(el)?.textContent.trim() || "");
   setPane($("page-bar"), `<strong>${name}</strong>${sub}`);
 }
-// On a train's, a line's, a railroad's or a car's page, the bar has the railroad's color until that
+// On a train's, a line's or a car's page, the bar has the railroad's color until that
 // has gone under it too; then it turns plain (design.css) and a train's status
 // joins its name. The route, next stop, Track and the live row fade out just before
 // they reach the bar, never cut in half by it.
@@ -4278,7 +4279,7 @@ function syncListBar() {
 }
 $("agencies").addEventListener("scroll", syncListBar, { passive: true });
 
-// A railroad's color, muted for the header of its page and its lines', trains' and cars': half as vivid
+// A railroad's color, muted for the header of its trains', lines' and cars' pages: half as vivid
 // (OKLCH chroma) and between two dark lightnesses, so white text reads on
 // every railroad's, the bright yellows' too.
 function mutedColor(color) {
@@ -5299,13 +5300,13 @@ function frameBounds(b, maxZoom) {
 
 // A page section under a heading that folds it away (with its count, so a
 // folded section still says something).
-function rrSection(key, title, count, body) {
+function rrSection(key, title, count, body, aside = "") {
   const open = !state.rrCollapsed.has(key);
   return `<section class="rr-sec${open ? "" : " collapsed"}">
-    <h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="${key}" aria-expanded="${open}">
+    ${aside ? `<div class="deps-head">` : ""}<h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="${key}" aria-expanded="${open}">
       ${esc(title)}${count == null ? "" : ` <span class="rr-count">${count}</span>`}
       <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button></h3>
+    </button></h3>${aside ? `${open ? aside : ""}</div>` : ""}
     ${open ? body : ""}
   </section>`;
 }
@@ -5344,13 +5345,25 @@ function equipmentList(id, lineNames, trains, roster) {
   const html = [...kinds.keys()].sort((x, y) => rank(x) - rank(y)).map((k) => {
     const { route, number, trainId, i, c } = kinds.get(k);
     const m = modelOf(c, i), car = c.cars[i];
-    const sub = [m?.type, m?.fleet].filter(Boolean).join(" · ");
+    name = m?.model || car.type?.name || T("Car");
     return `<button class="rr-car" data-fleet-car data-route="${esc(route || "")}" data-number="${esc(number || "")}" data-train="${esc(trainId || "")}" data-i="${i}">
       ${carSvg(c, i, a.color, 128, `tsc_f${idToken(k)}`)}
-      <span><span class="title">${esc(m?.model || car.type?.name || T("Car"))}</span>${sub ? `<br><span class="sub">${esc(sub)}</span>` : ""}</span>
+      <span class="title" title="${esc(name)}">${esc(name)}</span>${m?.type ? `<span class="sub">${esc(m.type)}</span>` : ""}
     </button>`;
   }).join("");
   return { html, count: kinds.size };
+}
+
+// How a railroad's trains are doing, in a line: "11 trains running, all on
+// time" or "11 trains running, 2 late". Late is what each train's own status
+// calls late; a feed that reports no delays gets the count alone.
+function trainsLine(trains, loading) {
+  if (loading) return `<p class="rr-now" aria-busy="true"><span class="sk" aria-label="${T("Loading")}"></span></p>`;
+  const n = trains.length, known = trains.filter((t) => t.delayMin != null);
+  const late = known.filter((t) => t.delayMin >= LATE_MIN).length;
+  const how = late ? (n === 1 ? T("late") : T("{n} late", { n: late }))
+    : !known.length ? "" : n === 1 ? T("on time") : known.length === n ? T("all on time") : T("{n} on time", { n: known.length });
+  return `<p class="rr-now${late ? " warn" : how ? " good" : ""}"><strong>${n ? Tn(n, "{n} train running", "{n} trains running") : T("No trains running")}</strong>${how ? `, ${how}` : ""}</p>`;
 }
 
 const statTile = (n, label, cls = "") => `<div class="rr-stat ${cls}"><strong>${n}</strong><span>${label}</span></div>`;
@@ -5450,21 +5463,25 @@ function renderRailroad() {
     : trains.length ? T("Live GPS positions") : loading ? T("Loading") : T("No trains reporting right now");
   const updated = status?.at ? ` · ${T("updated {ago}", { ago: fmtAgo(status.at) })}` : "";
 
-  const hero = `<div class="hero train-hero plain-hero rr-hero">
+  const hero = `<div class="hero rr-hero">
       ${railroadTile(id, a.color, a.short)}
       <div class="rr-hero-text">
-        <div class="agency-name">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
         <h2>${esc(a.name)}</h2>
-        <p class="station-facts"><span>${esc(source)}${esc(updated)}</span></p>
+        <p class="agency-name">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</p>
       </div>
     </div>`;
+  const quiet = !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "";
+  const all = state.fleetAll === id;
+  const shelf = pageKeys.get(el) === `railroad:${id}` ? el.querySelector(".rr-cars") : null, keepShelf = shelf?.scrollLeft || 0;
   renderParts(el, `railroad:${id}`, [hero,
-    !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "",
-    trainStats(trains, loading),
+    quiet || trainsLine(trains, loading),
     lineList.length > 1 ? rrSection("lines", T("Lines"), lineList.length,
-      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`) : "",
-    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`) : "",
-    src ? `<p class="estimate-note">${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}</p>` : ""]);
+      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line${l.running ? " on" : ""}" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")}</span></button></li>`).join("")}</ul>`) : "",
+    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<div class="rr-cars${all ? " all" : ""}">${fleet.html}</div>`,
+      fleet.count > 2 ? `<button type="button" class="link-btn" data-fleet-all aria-expanded="${all}">${T(all ? "Show less" : "See all")}</button>` : "") : "",
+    `<p class="estimate-note">${esc(source)}${esc(updated)}${src ? `<br>${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}` : ""}</p>`]);
+  const cars = el.querySelector(".rr-cars");
+  if (cars && cars !== shelf && !all) cars.scrollLeft = keepShelf;
 }
 
 // Quiet hours: nothing of a railroad's is running, so its page says when
@@ -7014,6 +7031,12 @@ on("train-detail", "click", (e) => {
     const strip = info.closest(".consist").querySelector(".consist-strip");
     const car = strip.querySelector('[aria-pressed="true"]') || [...strip.children].find((c) => c.offsetLeft + c.offsetWidth > strip.scrollLeft);
     if (car) openCar(car);
+    return;
+  }
+  if (e.target.closest("[data-fleet-all]")) {
+    state.fleetAll = state.fleetAll === state.railroad ? null : state.railroad;
+    renderDetail();
+    $("train-detail").querySelector("[data-fleet-all]")?.focus({ preventScroll: true });
     return;
   }
   // A car in a railroad page's fleet: straight to its model page.
