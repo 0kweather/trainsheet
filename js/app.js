@@ -2727,6 +2727,13 @@ function closeCountryPage() {
   renderAgencies();
   renderRecents();
 }
+// How many trains a list's railroad or line has running: the number in a
+// circle, and nothing for none.
+function runningCount(n) {
+  if (!n) return "";
+  const label = esc(T("{n} running", { n: n.toLocaleString(lang) }));
+  return `<span class="run-count" role="img" aria-label="${label}" title="${label}">${n.toLocaleString(lang)}</span>`;
+}
 function countryPageHtml(country) {
   const ids = railroadsOf(country), mine = new Set(ids), counts = agencyCounts();
   const running = countryRunning(country), est = ov?.runningNow(country);
@@ -2742,13 +2749,13 @@ function countryPageHtml(country) {
     const src = SOURCES.find((x) => x.agencies.includes(id)), avail = src ? sourceAvailability(src) : { ok: false };
     if (!avail.ok) return T("Not connected");
     if (state.sourceStatus[src.id]?.status === "loading") return T("Loading");
-    return running == null ? "" : T("{n} running", { n: (counts[id] || 0).toLocaleString(lang) });
+    return "";
   };
   const rows = ids.sort((x, y) => (counts[y] || 0) - (counts[x] || 0) || byName(AGENCIES[x].name, AGENCIES[y].name)).map((id) => {
     const a = AGENCIES[id], region = regionOf(a);
     return `<li><button type="button" class="rr-line" data-railroad="${id}" aria-label="${esc(T("{name}: its lines and fleet", { name: a.name }))}">
       <span class="served-name"><span class="country-swatch" style="background:${a.color}"></span><span>${esc(a.name)}${region ? ` <span class="rgn">${esc(region)}</span>` : ""}</span></span>
-      <span class="sub">${esc(status(id))} ›</span></button></li>`;
+      <span class="sub">${esc(status(id)) || (running == null ? "" : runningCount(counts[id]))}›</span></button></li>`;
   }).join("");
   // Busiest by the trains its railroads run there on a weekday, added up. (A
   // station's rank is for the map's labels: how busy it is for its own
@@ -5522,7 +5529,7 @@ function renderRailroad() {
   renderParts(el, `railroad:${id}`, [hero,
     quiet || trainsLine(trains, loading),
     lineList.length > 1 ? rrSection("lines", T("Lines"), lineList.length,
-      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line${l.running ? " on" : ""}" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")}</span></button></li>`).join("")}</ul>`) : "",
+      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${runningCount(l.running)}›</span></button></li>`).join("")}</ul>`) : "",
     fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<div class="rr-cars${all ? " all" : ""}">${fleet.html}</div>`,
       fleet.count > 2 ? `<button type="button" class="link-btn" data-fleet-all aria-expanded="${all}">${T(all ? "Show less" : "See all")}</button>` : "") : "",
     `<p class="estimate-note">${esc(source)}${esc(updated)}${src ? `<br>${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}` : ""}</p>`]);

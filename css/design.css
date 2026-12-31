@@ -775,10 +775,9 @@ kbd {
 }
 
 /* ---------- A railroad's page ----------
- * Plain, on the cards' own color: its logo has the railroad's color. How its
+ * Plain: its logo has the railroad's color. How its
  * trains are doing is one line, then its lines, then its fleet in boxes that
  * scroll sideways (or, with See all, stand two to a row). */
-.panel:has(#view-train:not([hidden]) .rr-hero) :is(.sheet-handle, #view-train) { background: var(--group); }
 .rr-hero { gap: 14px; }
 .rr-hero .rr-tile { width: 76px; height: 76px; border-radius: 18px; }
 .rr-hero h2 { font-size: 30px; line-height: 1.05; }
@@ -789,10 +788,17 @@ kbd {
 .rr-now.good::before { background: var(--good); }
 .rr-now.warn::before { background: var(--warn); }
 .rr-now .sk { display: inline-block; width: 60%; height: 14px; vertical-align: middle; }
-.rr-hero ~ .quiet { background: var(--bg); }
-.rr-hero ~ .rr-sec .rr-lines { padding: 0; border-radius: 0; }
-.rr-hero ~ .rr-sec .rr-line { min-height: 30px; align-items: center; font-weight: 500; }
-.rr-line.on .sub { color: var(--text); font-weight: 600; }
+/* Its lines are listed as a country's railroads are, squares and all. */
+.rr-hero ~ .rr-sec .line-mark { width: 10px; height: 10px; border-radius: 3px; }
+/* No rule along the edges of the row under the pointer. */
+.rr-lines li:is(:hover, :has(+ li:hover)) { border-bottom-color: transparent; }
+/* A list's count of trains running (app.js, runningCount), in a circle. */
+.rr-line > .sub { display: flex; align-items: center; gap: 8px; }
+.rr-line:has(> .sub .run-count) { align-items: center; }
+.run-count {
+  box-sizing: border-box; min-width: 24px; height: 24px; margin-block: -2px; padding: 0 6px; border-radius: 12px; background: var(--fill); color: var(--text);
+  font: 600 var(--fs-sm)/24px var(--font-rounded); font-variant-numeric: tabular-nums; text-align: center;
+}
 .rr-cars {
   display: flex; gap: 10px; margin: 8px calc(-1 * var(--s4)) 0; padding: 0 var(--s4); scroll-padding-inline: var(--s4);
   overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
@@ -800,12 +806,12 @@ kbd {
 .rr-cars::-webkit-scrollbar { display: none; }
 .rr-cars.all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rr-car {
-  display: flex; flex-direction: column; flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--bg);
+  display: flex; flex-direction: column; flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--group);
   color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
 }
 .rr-cars.all .rr-car { width: auto; }
 .rr-cars.all .rr-car > span { white-space: normal; }
-.rr-car:hover { background: color-mix(in srgb, var(--bg) 100%, var(--text) 5%); }
+.rr-car:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 5%); }
 .rr-car:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rr-car svg { display: block; width: 100%; height: 58px; color: var(--car-ink); }
 .rr-car image { filter: brightness(var(--car-logo-dim)); }
@@ -1652,7 +1658,8 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 /* ---------- One mark for each kind of thing ----------
  * A railroad is a small square in its color, wherever it's listed or named
  * (a country's railroads, a station's, search, the recents); a station is a
- * ring; a line is a bar; a train is its plate. The line over a page's title
+ * ring; a line is a bar (a square in its own railroad's list of lines); a
+ * train is its plate. The line over a page's title
  * carries no mark: its color already says whose page it is. */
 
 /* ---------- Lists of trains: one column of plates ----------
