@@ -4172,13 +4172,12 @@ for (const type of ["pointerup", "pointercancel"]) {
 
 // A railroad's, a line's or a train's page takes its colour: the whole panel
 // is tinted with it, evenly and faintly (design.css, .panel::before), so
-// every page looks like its subject. A station's page, which several
-// railroads share, has none, nor do the lists.
+// every page looks like its subject. It's the railroad's color on a line's
+// and a train's page too, the one their headers have. A station's page, which
+// several railroads share, has none, nor do the lists.
 function pageWash() {
-  if (state.railroad) return (state.line ? lineColor(state.railroad, state.line) : null) || AGENCIES[state.railroad]?.color || null;
   if (state.station) return null;
-  const t = state.trains.get(state.selected);
-  return t ? t.routeColor || AGENCIES[t.agency]?.color || null : null;
+  return AGENCIES[state.railroad || state.trains.get(state.selected)?.agency]?.color || null;
 }
 function applyWash() {
   const panel = $("panel"), color = $("view-train").hidden ? null : pageWash();
@@ -4246,14 +4245,14 @@ function drawDetail() {
 const pageTitle = (el) => el.querySelector(".hero-title, .hero h2, .model-page h2, .page-title");
 const goneUnder = (node, top) => node.getBoundingClientRect().bottom <= top + 0.5;
 function fillPageBar() {
-  const el = $("train-detail"), t = el.querySelector(".train-hero") && state.trains.get(state.selected);
+  const el = $("train-detail"), t = el.querySelector(".train-hero:not(.line-hero)") && state.trains.get(state.selected);
   const sub = t ? statusSpan(t, "status") : `<span class="bar-sub">${esc(el.querySelector(".station-hero")?.dataset.barSub ?? (el.querySelector(".hero .agency-name, .model-sub")?.textContent.trim() || ""))}</span>`;
   const name = t ? `${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}` : esc(pageTitle(el)?.textContent.trim() || "");
   setPane($("page-bar"), `<strong>${name}</strong>${sub}`);
 }
-// On a train's page, the bar has the railroad's color until that has gone
-// under it too; then it turns plain (design.css) and the train's status joins
-// its name. The route, next stop, Track and the live row fade out just before
+// On a train's or a line's page, the bar has the railroad's color until that
+// has gone under it too; then it turns plain (design.css) and a train's status
+// joins its name. The route, next stop, Track and the live row fade out just before
 // they reach the bar, never cut in half by it.
 const ROW_FADE_PX = 28, BAR_FADE_PX = 14;
 function syncPageBar() {
@@ -4263,8 +4262,10 @@ function syncPageBar() {
   const named = Boolean(title) && goneUnder(title, top), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
   const rows = !train ? [] : [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
     .map((row) => [row, (row.getBoundingClientRect().top - top) / ROW_FADE_PX]);
-  const plain = !train || !goneUnder(el.querySelector(".train-next"), top) ? null
-    : goneUnder(el.querySelector(".train-status"), top) ? "page" : "live";
+  // (a line's color ends with its header: it has no next stop, nor a live row)
+  const status = el.querySelector(".train-status");
+  const plain = !train || !goneUnder(el.querySelector(".train-next") || train, top) ? null
+    : !status || goneUnder(status, top) ? "page" : "live";
   for (const [row, seen] of rows) row.style.opacity = seen < 1 ? Math.max(0, seen) : "";
   el.style.setProperty("--bar-fade", `${fade}px`);
   view.toggleAttribute("data-bar-title", named);
@@ -4278,7 +4279,7 @@ function syncListBar() {
 }
 $("agencies").addEventListener("scroll", syncListBar, { passive: true });
 
-// A railroad's color, muted for the header of its trains' pages: half as vivid
+// A railroad's color, muted for the header of its trains' and lines' pages: half as vivid
 // (OKLCH chroma) and between two dark lightnesses, so white text reads on
 // every railroad's, the bright yellows' too.
 function mutedColor(color) {
@@ -4375,7 +4376,7 @@ function consistSection(t) {
   let strip = consistHtml(c, a.color, `tsc_${idToken(t.id)}`);
   if (open != null) strip = strip.replace(`data-car="${open}" `, `data-car="${open}" aria-pressed="true" `);
   const count = c.cars.length;
-  const caption = t.fleet ? "" : `<div class="consist-caption">
+  const caption = `<div class="consist-caption">
     <button type="button" class="hero-link" data-consist-info aria-expanded="${open != null}">
       ${c.typical ? T("Typical") : T("Reported")} · ${Tn(count, "{n} car", "{n} cars")}
       <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -5394,14 +5395,17 @@ function runningList(a, trains, loading = false) {
       : `<p class="empty">${esc(T("None of its trains are running right now."))}</p>`}</div>`;
 }
 
-// A line's stations joined by a line in its color, like a train's stops.
-function lineDiagram(id, list, color) {
-  const a = AGENCIES[id];
-  return `<ol class="stops line-stops" style="--line-color:${color}">${list.map((st) => {
+// A line's stations, on the same board as a train's stops.
+function lineBoard(id, list) {
+  const daily = list.some((st) => st.members.find((m) => m.agency === id)?.daily);
+  return `<div class="stops-scroll train-board">
+    <div class="board-head"><span>${T("Station")}</span>${daily ? `<span>${T("Trains a weekday")}</span>` : ""}</div>
+    <ol class="stops">${list.map((st) => {
     const d = st.members.find((m) => m.agency === id)?.daily;
     return `<li class="link" data-station="${esc(st.id)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: st.name }))}">
-      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span><span class="time">${d ? esc(T("{n} a weekday", { n: d })) : ""}</span></li>`;
-  }).join("")}</ol>`;
+      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span><span class="time">${d || ""}</span></li>`;
+  }).join("")}</ol>
+  </div>`;
 }
 
 function renderRailroad() {
@@ -5528,16 +5532,22 @@ function renderLine() {
   // (Not "data-line": that marks a tappable line row.)
   const keepStrip = el.dataset.stripOf === typical.id ? strip?.scrollLeft || 0 : 0;
   el.dataset.stripOf = typical.id;
-  const hero = `<div class="hero">
-      <button type="button" class="agency-name hero-link" data-railroad="${id}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(id)}${esc(a.name)}</span></button>
-      <h2>${escTitle(name)}</h2>
+  $("panel").style.setProperty("--train-brand", mutedColor(a.color));
+  const hero = `<div class="hero train-hero line-hero">
+      <div class="train-id">
+        <div class="hero-title"><h2>${escTitle(name)}</h2></div>
+        <button type="button" class="agency-name hero-link" data-railroad="${id}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(id)}${esc(a.short || a.name)}</span></button>
+      </div>
       ${consistSection(typical)}
     </div>`;
   renderParts(el, `line:${id}|${name}`, [hero, trainStats(trains, loading),
     rrSection("running", T("Running now"), loading ? null : trains.length, runningList(a, trains, loading)),
-    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineDiagram(id, stations, lineColor(id, name))) : ""]);
+    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineBoard(id, stations)) : ""]);
   const shown = el.querySelector(".consist-strip");
-  if (shown) shown.scrollLeft = keepStrip;
+  if (shown && shown !== strip) {
+    shown.scrollLeft = keepStrip;
+    bindConsistIndicator(shown);
+  }
 }
 
 // A station's next trains: a folding section whose heading also switches

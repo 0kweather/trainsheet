@@ -274,7 +274,7 @@ export default {
   "on time": "à l’heure",
   "over 5 min late": "plus de 5 min de retard",
   "no delay data": "pas de données de retard",
-  "{n} a weekday": "{n} par jour de semaine",
+  "Trains a weekday": "Trains par jour de semaine",
   "{n} stations": "{n} gares",
   "{rr} is asleep": "{rr} dort",
   "The first train leaves {place} {when}, in {time}.": "Le premier train part de {place} {when}, dans {time}.",
