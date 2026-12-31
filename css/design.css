@@ -346,7 +346,11 @@ html, body {
 .train-hero h2, .station-title h2 { font-size: var(--fs-title); overflow-wrap: anywhere; }
 .train-hero .od { margin-top: 6px; font-size: var(--fs-base); overflow-wrap: anywhere; }
 .train-hero .consist-strip { padding-bottom: 0; }
-.station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 3px; }
+.station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+/* The symbol stands on the name's first line, as tall as its capitals. */
+.station-title h2 { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.station-title h2 svg { flex: none; height: 0.73em; height: 1cap; aspect-ratio: 16 / 19; color: var(--muted); }
+.station-title h2 span { min-width: 0; }
 .station-facts { margin: 0; color: var(--muted); }
 #station-view { flex: 1; margin: 0; order: -1; }
 #station-view button { font-weight: 600; min-height: 32px; }
