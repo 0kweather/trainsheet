@@ -1,8 +1,8 @@
 // Trains at their true length. Zoomed in until a train is longer on the map
 // than its arrow, the arrow stretches into the train: a ribbon along the
-// track behind its reported position, then, as the cars get room, a pill for
-// each car, as long as that car is (consist.js). Trains whose cars or track
-// aren't known stay arrows.
+// track behind its reported position, then, as the cars get room, a block for
+// each car, as long as that car is (consist.js), the train's two ends rounded.
+// Trains whose cars or track aren't known stay arrows.
 //
 // Two trains on one stretch of track are drawn on one line, so where they
 // run alongside each other they make room: each keeps to its own side by
@@ -33,7 +33,7 @@ const byZoom = (stops, z) => {
   }
   return stops[stops.length - 1][1];
 };
-const PILL_W = [[13, 4.5], [14, 6], [15, 7.5], [16, 9.5], [17, 13]];         // a pill's width
+const PILL_W = [[13, 4.5], [14, 6], [15, 7.5], [16, 9.5], [17, 13]];         // a car's width
 const GAP = [[14, 1.3], [15, 1.8], [17, 3]];                                 // between cars
 const ROOM = [[13.5, 34], [15, 56], [15.8, 76], [16.1, 130], [17, 260]];     // how wide a group of trains may stand
 const shade = (hex, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("")}`;
@@ -409,7 +409,9 @@ export class TrainCars {
           g.translate((p[0] + e[0]) / 2, (p[1] + e[1]) / 2);
           g.rotate(Math.atan2(p[1] - e[1], p[0] - e[0]));
           g.beginPath();
-          g.roundRect(l, -w / 2, r - l, w, Math.min(w / 2, (r - l) / 2));
+          // Square where cars meet, round at the train's two ends.
+          const end = Math.min(w / 2, r - l), nose = i ? 0 : end, tail = i === n - 1 ? end : 0;
+          g.roundRect(l, -w / 2, r - l, w, [tail, nose, nose, tail]);
           g.fillStyle = cars[i].power && n > 1 ? shade(look.color, 0.62) : look.color;
           g.fill();
           if (!i && r - l > 9) { // the front car points the way
