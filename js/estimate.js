@@ -293,6 +293,38 @@ export class RailIndex {
     return home && home.dist <= (best?.dist ?? Infinity) + OWN_TRACK_SLACK_M ? home : best;
   }
 
+  // The track from a snapped point on, `m` meters in the direction of
+  // `heading`: through each junction by the straightest way on (the
+  // railroad's own track first). { coords, m: how far it got }, short where
+  // the track ends.
+  trace({ line, along }, heading, m, net = null) {
+    let up = angleDiff(this.at(line, along).bearing, heading) < 90, left = m;
+    const coords = [this.at(line, along).point], been = new Set();
+    for (;;) {
+      been.add(line);
+      const L = this.length(line), run = Math.min(left, up ? L - along : along), to = up ? along + run : along - run;
+      coords.push(...this.slice(line, along, to).slice(1));
+      left -= run;
+      if (left < 0.5) return { coords, m };
+      const l = this.lines[line], node = up ? l.n1 : l.n0;
+      const out = (li, d) => (this.at(li, d).bearing + (up ? 0 : 180)) % 360;
+      const from = out(line, up ? Math.max(0, L - 20) : Math.min(L, 20));
+      let best = null;
+      for (const li of this.adj[node]) {
+        if (been.has(li)) continue;
+        const o = this.lines[li], on = o.n0 === node, len = this.length(li);
+        const turn = angleDiff((this.at(li, on ? Math.min(20, len) : Math.max(0, len - 20)).bearing + (on ? 0 : 180)) % 360, from);
+        if (turn > 75) continue;
+        const cost = turn + (!net || o.nets.includes(net) ? 0 : 40) + (o.hidden ? 15 : 0);
+        if (!best || cost < best.cost) best = { cost, li, on, len };
+      }
+      if (!best) return { coords, m: m - left };
+      line = best.li;
+      up = best.on;
+      along = up ? 0 : best.len;
+    }
+  }
+
   // Point and travel bearing at a distance along a line (clamped to its ends).
   at(li, along) {
     const { coords, cum } = this.lines[li];

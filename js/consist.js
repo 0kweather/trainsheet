@@ -881,6 +881,10 @@ function carsOf(c, color) {
   });
 }
 
+// Each car's length over the couplers, front to back, for the map
+// (traincars.js): [{ m: meters, power: a locomotive or power car }].
+export const carLengths = (c) => carsOf(c, "").map(({ L, t }) => ({ m: L * 0.3048, power: LOCOMOTIVE.has(t.kind) }));
+
 // One car's drawing (without its id or reuse), as SVG content in feet.
 function drawCar({ t, model, L, ctx, flip }, { couplers = true } = {}) {
   let drawing = themable(model.draw(ctx));
