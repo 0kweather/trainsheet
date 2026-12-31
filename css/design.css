@@ -654,8 +654,8 @@ kbd {
    once ([data-bar-plain], app.js, syncPageBar): it takes the color of what
    is under it, the live row's and then the page's, and its buttons are as
    on any other page.
-   A line's page has the same header, down to its cars. Station and car pages
-   share the same panel and navigation. */
+   A railroad's, a line's and a car's page have the same header (.plain-hero);
+   a station's shares the panel and navigation. */
 .panel:has(#view-train:not([hidden]) .train-hero) {
   --train-ink: #fff; /* 7:1 or more on any muted color */
   --brand-rule: color-mix(in srgb, var(--train-ink) 22%, transparent);
@@ -750,15 +750,22 @@ kbd {
 .next-place strong { display: block; margin-top: 3px; font: 700 var(--fs-title)/1.1 var(--font-display); letter-spacing: -0.03em; }
 .train-next.hero-actions > .btn { min-height: 38px; padding-inline: 18px; background: var(--train-ink); color: var(--brand-deep); font-size: var(--fs-base); }
 .train-next.hero-actions .ride-loc { background: var(--brand-fill); color: inherit; }
-/* Under a line's header the page is the cards' own color, as under a train's:
-   its tiles take the page's gray, and its trains run edge to edge like its
-   stations. */
-#train-detail > .line-hero ~ .rr-stats { margin-top: 12px; }
-.line-hero ~ .rr-stats .rr-stat { background: var(--bg); }
-.line-hero ~ .rr-sec .rr-trains { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
-.line-hero ~ .rr-sec .rr-trains > * { padding-inline: var(--s4); }
-.line-hero ~ .rr-sec .rr-trains > * + *::before { left: var(--s4); right: var(--s4); }
-.line-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
+/* Under these headers the page is the cards' own color, as under a train's:
+   its tiles take the page's gray, and its lists run edge to edge like a
+   train's stops. */
+#train-detail > .plain-hero ~ .rr-stats { margin-top: 12px; }
+.plain-hero ~ .rr-stats .rr-stat, .plain-hero ~ .quiet { background: var(--bg); }
+#train-detail > .plain-hero ~ .quiet { margin-top: 12px; }
+.plain-hero ~ .rr-sec :is(.rr-trains, .rr-lines, .rr-cars) { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
+.plain-hero ~ .rr-sec .rr-lines { padding-inline: var(--s4); }
+.plain-hero ~ .rr-sec :is(.rr-trains, .rr-cars) > * { padding-inline: var(--s4); }
+.plain-hero ~ .rr-sec :is(.rr-trains, .rr-cars) > * + *::before { left: var(--s4); right: var(--s4); }
+.plain-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
+.rr-hero, .model-hero { padding-bottom: 14px; }
+.plain-hero :is(.agency-name, .station-facts, .model-sub, .back-link) { color: inherit; }
+.rr-hero .rr-tile { box-shadow: 0 0 0 1px var(--brand-rule); }
+.model-hero .model-art { margin-top: 12px; }
+.model-hero + .model-page > .facts:first-child { border-top: 0; }
 .train-status {
   margin-inline: calc(-1 * var(--s4)); padding: 10px var(--s4); background: var(--bg);
   font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;

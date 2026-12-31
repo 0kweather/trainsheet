@@ -696,7 +696,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .link-btn { padding: 0; margin-top: var(--s2); border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
 .back-link { margin: 0 0 var(--s3); }
-.model-page h2 { margin: var(--s3) 0 2px; font-size: var(--fs-lg); }
 .model-sub { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .model-art { overflow: hidden; color: var(--car-ink); }
 .model-art svg { display: block; max-width: 100%; height: auto; }
