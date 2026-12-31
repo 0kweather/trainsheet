@@ -253,15 +253,15 @@ html, body {
 .near-note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Lists on the detail pages: each a card of its own. */
-.rr-trains, .rr-stations, .deps, .rr-lines, .served-by, .rr-cars, .stops-scroll {
+.rr-trains, .rr-stations, .deps, .rr-lines, .served-by, .stops-scroll {
   margin: 8px 0 0;
   padding: 0;
   border-radius: var(--r-card);
   background: var(--group);
   overflow: hidden;
 }
-.rr-trains > *, .rr-stations > *, .deps > *, .rr-cars > * { position: relative; border-radius: 0; }
-.rr-trains > * + *::before, .rr-stations > * + *::before, .deps > * + *::before, .rr-cars > * + *::before {
+.rr-trains > *, .rr-stations > *, .deps > * { position: relative; border-radius: 0; }
+.rr-trains > * + *::before, .rr-stations > * + *::before, .deps > * + *::before {
   content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 0.5px; background: var(--line);
 }
 .rr-trains .result, .rr-stations .result { background: transparent; }
@@ -298,8 +298,6 @@ html, body {
 .cd.warn strong { color: var(--warn); }
 .cd.bad strong { color: var(--bad); }
 .cd.far strong { font-size: var(--fs-base); }
-.rr-cars { padding: 4px 0; }
-.rr-car { border-radius: 0; padding: 10px 12px; }
 
 /* Section headings: bold, sentence case, like an app's own sections. */
 .section-title {
@@ -314,7 +312,7 @@ html, body {
 .rr-count, .notices-count { font-size: var(--fs-sm); font-weight: 600; line-height: 20px; padding: 0 7px; }
 .rr-count { background: var(--fill); color: var(--muted); }
 .notices-toggle .chev { color: var(--muted); }
-.rr-hint, .stops-hint { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
+.stops-hint { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
 
 /* ---------- Pages ---------- */
 
@@ -654,8 +652,8 @@ kbd {
    once ([data-bar-plain], app.js, syncPageBar): it takes the color of what
    is under it, the live row's and then the page's, and its buttons are as
    on any other page.
-   A line's page has the same header, down to its cars. Station and car pages
-   share the same panel and navigation. */
+   A line's and a car's page have the same header (.plain-hero); a railroad's
+   and a station's share the panel and navigation. */
 .panel:has(#view-train:not([hidden]) .train-hero) {
   --train-ink: #fff; /* 7:1 or more on any muted color */
   --brand-rule: color-mix(in srgb, var(--train-ink) 22%, transparent);
@@ -750,15 +748,19 @@ kbd {
 .next-place strong { display: block; margin-top: 3px; font: 700 var(--fs-title)/1.1 var(--font-display); letter-spacing: -0.03em; }
 .train-next.hero-actions > .btn { min-height: 38px; padding-inline: 18px; background: var(--train-ink); color: var(--brand-deep); font-size: var(--fs-base); }
 .train-next.hero-actions .ride-loc { background: var(--brand-fill); color: inherit; }
-/* Under a line's header the page is the cards' own color, as under a train's:
-   its tiles take the page's gray, and its trains run edge to edge like its
-   stations. */
-#train-detail > .line-hero ~ .rr-stats { margin-top: 12px; }
-.line-hero ~ .rr-stats .rr-stat { background: var(--bg); }
-.line-hero ~ .rr-sec .rr-trains { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
-.line-hero ~ .rr-sec .rr-trains > * { padding-inline: var(--s4); }
-.line-hero ~ .rr-sec .rr-trains > * + *::before { left: var(--s4); right: var(--s4); }
-.line-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
+/* Under these headers the page is the cards' own color, as under a train's:
+   its tiles take the page's gray, and its lists run edge to edge like a
+   train's stops. */
+#train-detail > .plain-hero ~ .rr-stats { margin-top: 12px; }
+.plain-hero ~ .rr-stats .rr-stat { background: var(--bg); }
+.plain-hero ~ .rr-sec .rr-trains { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
+.plain-hero ~ .rr-sec .rr-trains > * { padding-inline: var(--s4); }
+.plain-hero ~ .rr-sec .rr-trains > * + *::before { left: var(--s4); right: var(--s4); }
+.plain-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
+.model-hero { padding-bottom: 14px; }
+.plain-hero :is(.agency-name, .model-sub, .back-link) { color: inherit; }
+.model-hero .model-art { margin-top: 12px; }
+.model-hero + .model-page > .facts:first-child { border-top: 0; }
 .train-status {
   margin-inline: calc(-1 * var(--s4)); padding: 10px var(--s4); background: var(--bg);
   font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
@@ -771,6 +773,45 @@ kbd {
 @media (pointer: coarse) {
   .consist-caption button, .consist-index input, .train-next.hero-actions > .btn { min-height: 44px; }
 }
+
+/* ---------- A railroad's page ----------
+ * Plain, on the cards' own color: its logo has the railroad's color. How its
+ * trains are doing is one line, then its lines, then its fleet in boxes that
+ * scroll sideways (or, with See all, stand two to a row). */
+.panel:has(#view-train:not([hidden]) .rr-hero) :is(.sheet-handle, #view-train) { background: var(--group); }
+.rr-hero { gap: 14px; }
+.rr-hero .rr-tile { width: 76px; height: 76px; border-radius: 18px; }
+.rr-hero h2 { font-size: 30px; line-height: 1.05; }
+.rr-hero .agency-name { margin: 4px 0 0; font-size: var(--fs-base); font-weight: 400; color: var(--muted); }
+#train-detail > .rr-now { margin: 8px 0 0; padding: 12px 0; border-top: 0.5px solid var(--line); font-size: var(--fs-base); color: var(--muted); }
+.rr-now strong { font-weight: 600; color: var(--text); }
+.rr-now::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--faint); }
+.rr-now.good::before { background: var(--good); }
+.rr-now.warn::before { background: var(--warn); }
+.rr-now .sk { display: inline-block; width: 60%; height: 14px; vertical-align: middle; }
+.rr-hero ~ .quiet { background: var(--bg); }
+.rr-hero ~ .rr-sec .rr-lines { padding: 0; border-radius: 0; }
+.rr-hero ~ .rr-sec .rr-line { min-height: 30px; align-items: center; font-weight: 500; }
+.rr-line.on .sub { color: var(--text); font-weight: 600; }
+.rr-cars {
+  display: flex; gap: 10px; margin: 8px calc(-1 * var(--s4)) 0; padding: 0 var(--s4); scroll-padding-inline: var(--s4);
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
+}
+.rr-cars::-webkit-scrollbar { display: none; }
+.rr-cars.all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rr-car {
+  display: flex; flex-direction: column; flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--bg);
+  color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
+}
+.rr-cars.all .rr-car { width: auto; }
+.rr-cars.all .rr-car > span { white-space: normal; }
+.rr-car:hover { background: color-mix(in srgb, var(--bg) 100%, var(--text) 5%); }
+.rr-car:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rr-car svg { display: block; width: 100%; height: 58px; color: var(--car-ink); }
+.rr-car image { filter: brightness(var(--car-logo-dim)); }
+.rr-car > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-car .title { margin-top: 10px; font-size: var(--fs-base); font-weight: 600; }
+.rr-car .sub { font-size: var(--fs-xs); color: var(--muted); }
 
 /* ---------- At the station ---------- */
 

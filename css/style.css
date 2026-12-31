@@ -696,7 +696,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .link-btn { padding: 0; margin-top: var(--s2); border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
 .back-link { margin: 0 0 var(--s3); }
-.model-page h2 { margin: var(--s3) 0 2px; font-size: var(--fs-lg); }
 .model-sub { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .model-art { overflow: hidden; color: var(--car-ink); }
 .model-art svg { display: block; max-width: 100%; height: auto; }
@@ -1179,14 +1178,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-lines .sub { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .rr-trains, .rr-stations { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
 .rr-trains > .sub { margin: var(--s1) var(--s2); font-size: var(--fs-sm); color: var(--muted); }
-.rr-hint { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--muted); flex: none; }
-.rr-cars { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
-.rr-car { display: flex; align-items: center; gap: var(--s3); padding: var(--s2); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.rr-car:hover, .rr-car:focus-visible { background: var(--hover); outline: none; }
-.rr-car svg { flex: none; width: 128px; height: auto; color: var(--car-ink); }
-.rr-car image { filter: brightness(var(--car-logo-dim)); }
-.rr-car .title { font-weight: 600; }
-.rr-car .sub { font-size: var(--fs-xs); color: var(--muted); }
 .rr-sec { flex: none; }
 .rr-count { min-width: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); text-align: center; line-height: 16px; }
 .rr-sec.collapsed .chev { transform: rotate(-90deg); }
