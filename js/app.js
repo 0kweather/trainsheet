@@ -8,7 +8,8 @@ import { trainNotices, stationNotices } from "./notices.js?v=dev";
 import { loadDisruptions, aboutLine, loadWorks } from "./disruptions.js?v=dev";
 import { inferDelay } from "./delays.js?v=dev";
 import { estimateRide } from "./rideeta.js?v=dev";
-import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
+import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts, carLengths } from "./consist.js?v=dev";
+import { TrainCars } from "./traincars.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
 import { railroadMark, hasMark, railroadTile } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
@@ -484,6 +485,8 @@ function zoomFade(from, base = 1) {
 const shownAt = (f) => !(f.properties.z > map.getZoom() + 0.5);
 // A station or train shown from the zoom before its own, fading in (zoomFade).
 const SHOWN_FROM_Z = [">=", ["zoom"], ["-", ["get", "z"], 1]];
+// Not a train drawn car by car, its plate with it (trainCars).
+const NOT_CARS = ["!", ["get", "cars"]];
 
 const MUTED_LAYERS = /^(transportation|building|landuse|landcover|park|aeroway)$/;
 // The light map's colours, by the basemap's layer (addLayers), and the zoom
@@ -848,9 +851,11 @@ function addLayers() {
       "icon-ignore-placement": true,
       "symbol-sort-key": ["get", "drawOrder"],
     },
-    filter: SHOWN_FROM_Z, // spread out by importance (spreadTrains)
+    filter: ["all", SHOWN_FROM_Z, NOT_CARS], // spread out by importance (spreadTrains)
     paint: { "icon-opacity": zoomFade(TRAIN_FLOOR, ["case", ["get", "stale"], 0.45, 1]) },
   });
+  // Zoomed in, each train car by car (traincars.js) in place of its arrow.
+  map.addLayer(trainCars.layer("tt-cars"));
 
   // Ride location: the rider, a white-ringed blue dot on their train's
   // route, over its arrow. Faded once their last fix is too old to place
@@ -879,7 +884,7 @@ function addLayers() {
     id: "tt-labels",
     type: "symbol",
     source: "trains",
-    filter: ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]], // zoomed further out, trains are unlabeled arrows
+    filter: ["all", NOT_CARS, [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]], // zoomed further out, trains are unlabeled arrows
     layout: {
       "text-field": ["get", "plate"],
       "text-font": ["Noto Sans Bold"],
@@ -1044,10 +1049,11 @@ function featureCollection() {
         id: t.id,
         agency: t.agency,
         color: AGENCIES[t.agency].color,
-        plate: state.labels === "line" ? shortLine(t) : t.number || AGENCIES[t.agency].short,
+        plate: plateText(t),
+        cars: trainCars.own.has(t.id), // drawn car by car instead
         bearing: targetOf(t).bearing ?? 0,
         hasBearing: targetOf(t).bearing != null,
-        stale: Date.now() - t.updated > STALE_MS && !t.estimated,
+        stale: isStale(t),
         drawOrder: rank, // the more important on top
         labelOrder: -rank, // and its plate placed first
         z: zooms.get(t.id) || 0, // shown from (see spreadTrains)
@@ -1060,7 +1066,46 @@ function featureCollection() {
 
 function redraw() {
   setFaded("trains", featureCollection());
+  if (map.getLayer("tt-cars")) map.triggerRepaint();
 }
+
+// Trains at their true length, zoomed in (traincars.js).
+const plateText = (t) => (state.labels === "line" ? shortLine(t) : t.number || AGENCIES[t.agency].short);
+const isStale = (t) => Date.now() - t.updated > STALE_MS && !t.estimated;
+const carsOfTrain = new WeakMap(); // train -> { from: its feed's cars, cars }
+const trainCars = new TrainCars({
+  map,
+  rail: () => state.rail,
+  list: () => [...state.trains.values()].filter(visible),
+  place(t) {
+    const p = targetOf(t), at = state.display.get(t.id) || p;
+    return { lon: at.lon, lat: at.lat, bearing: p.bearing };
+  },
+  cars(t) {
+    const had = carsOfTrain.get(t);
+    if (had && had.from === t.cars) return had.cars;
+    const c = consistOf(t); // null too while a plug-in railroad's cars load: asked again then
+    if (!c) return null;
+    const cars = carLengths(c);
+    carsOfTrain.set(t, { from: t.cars, cars });
+    return cars;
+  },
+  look(t) {
+    const selected = t.id === state.selected, pinned = selected || state.tracked.some((r) => r.id === t.id);
+    return {
+      selected, pinned, color: AGENCIES[t.agency].color, country: AGENCIES[t.agency].country, rank: trainRanks.get(t.id) || 0, faded: isStale(t),
+      plate: state.labels === "none" && !pinned ? null : plateText(t),
+    };
+  },
+  station(lon, lat, t) {
+    for (const [key, p] of state.stopPos) {
+      if (Math.abs(p.lat - lat) < 0.005 && Math.abs(p.lon - lon) < 0.008 && key.startsWith(stopKey(t.agency, "")) && meters(p, { lat, lon }) < 450) return true;
+    }
+    return false;
+  },
+  ink: () => (theme === "dark" ? ["#eceef1", "#16181c"] : ["#1b1d21", "#ffffff"]),
+  changed: () => setTimeout(redraw), // after the frame being drawn
+});
 
 // The track from one point to the next, or a straight line where the track
 // doesn't join them within reason.
@@ -4635,6 +4680,7 @@ function modelOf(c, i) {
 // A plug-in railroad's cars come in their own file (consist.js): once in,
 // the train or railroad showing redraws with them.
 onCars(() => {
+  map.triggerRepaint(); // trains drawn car by car (trainCars)
   if (state.selected || state.railroad) renderDetail();
   if (state.tab === "history") renderAgencies(); // the train ridden most, drawn
 });
@@ -6492,7 +6538,7 @@ function applySelectionFilter() {
   const selected = ["==", ["get", "id"], id];
   redraw(); // the selected train alone while one is open (visible())
   map.setLayoutProperty("tt-labels", "text-variable-anchor-offset", plateOffset(selected));
-  map.setFilter("tt-labels", state.labels === "none" ? highlighted : ["any", highlighted, ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]]]);
+  map.setFilter("tt-labels", ["all", NOT_CARS, state.labels === "none" ? highlighted : ["any", highlighted, ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]]]]);
   map.setLayoutProperty("tt-labels", "symbol-sort-key", ["case", highlighted, -1, ["get", "labelOrder"]]);
   for (const l of ["tt-station-ping", "tt-station-shadow", "tt-station-selected", "tt-footprint-selected"]) {
     map.setFilter(l, ["==", ["get", "id"], sid]);
@@ -6789,7 +6835,7 @@ const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, fo
 // Hovering a track names the railroads that run on it.
 const RAIL_LAYERS = ["tt-rail-0", "tt-rail-1", "tt-rail-2"];
 map.on("mousemove", (e) => {
-  if (!canHover || !map.getLayer("tt-rail-0")) return;
+  if (!canHover || !map.getLayer("tt-rail-0") || hoverCars(e)) return;
   const box = [[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]];
   // A train or station under the pointer (or its callout) wins over the track.
   const over = ["tt-trains", ...STATION_LAYERS, "tt-station-selected-label"].filter((l) => map.getLayer(l));
@@ -6827,6 +6873,24 @@ map.on("mousemove", (e) => {
   popup._railHover = true;
 });
 
+// A train drawn car by car under the pointer: its card, at its front.
+// Whether there is one (or a count of folded trains).
+let overCars = false;
+function hoverCars(e) {
+  const hit = trainCars.hit(e.point);
+  if (!hit) {
+    if (overCars) leaveTrain();
+    return (overCars = false);
+  }
+  overCars = true;
+  hoverStationTo(null);
+  popup._railHover = false;
+  map.getCanvas().style.cursor = "pointer";
+  if (hit.t) showTrainCard(hit.t, map.unproject([hit.x, hit.y]));
+  else popup.remove();
+  return true;
+}
+
 const STATION_LAYERS = ["tt-stations-major", "tt-stations-minor", "tt-station-labels", "tt-footprint-fill"];
 
 // The station callout (its name in a tag above it) shows on the selected
@@ -6856,6 +6920,10 @@ map.on("click", (e) => {
     const p = map.project(f.geometry.coordinates);
     return [f, (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2];
   }).sort((a, b) => a[1] - b[1])[0]?.[0];
+  const cars = trainCars.hit(e.point, coarsePointer ? 14 : 5);
+  if (cars?.t) return select(cars.t.id);
+  // A count of trains folded together: in until each has its lane.
+  if (cars) return map.easeTo({ center: map.unproject([cars.more.x, cars.more.y]), zoom: Math.min(17, Math.max(16.4, map.getZoom() + 0.8)) });
   const train = nearest(map.queryRenderedFeatures(box, { layers: ["tt-trains", "tt-labels"].filter((l) => map.getLayer(l)) }).filter(shownAt));
   if (train) return select(train.properties.id);
   const station = map.queryRenderedFeatures(box, { layers: [...STATION_LAYERS, "tt-station-selected-label"].filter((l) => map.getLayer(l)) }).find(shownAt);
@@ -6897,7 +6965,7 @@ function goHome() {
 
 for (const layer of STATION_LAYERS) {
   map.on("mousemove", layer, (e) => {
-    if (map.queryRenderedFeatures(e.point, { layers: ["tt-trains"] }).some(shownAt)) return;
+    if (overCars || map.queryRenderedFeatures(e.point, { layers: ["tt-trains"] }).some(shownAt)) return;
     const f = e.features.find(shownAt);
     map.getCanvas().style.cursor = f ? "pointer" : "";
     if (canHover) hoverStationTo(f?.properties.id ?? null);
@@ -6913,8 +6981,10 @@ map.on("mousemove", "tt-trains", (e) => {
   map.getCanvas().style.cursor = f ? "pointer" : "";
   if (!canHover || !f) return;
   const t = state.trains.get(f.properties.id);
-  if (!t) return;
-  popup.setLngLat(f.geometry.coordinates);
+  if (t) showTrainCard(t, f.geometry.coordinates);
+});
+function showTrainCard(t, at) {
+  popup.setLngLat(at);
   // Redrawn only when the train or its data changes: the cars are drawings.
   const key = `${t.id}|${t.updated}|${state.units}`;
   if (popup._ttKey !== key) {
@@ -6922,7 +6992,7 @@ map.on("mousemove", "tt-trains", (e) => {
     popup.setHTML(hoverCard(t));
   }
   if (!popup.isOpen()) popup.addTo(map);
-});
+}
 
 // The card shown hovering a train on a computer: its plate and name, its
 // cars, and its next stop and whether it's on time.
@@ -6938,11 +7008,12 @@ function hoverCard(t) {
   return `<div class="t">${plate(t.number || a.short, a.color, "xs")}<span>${esc(trainTitle(t))}</span></div>
     ${where || status ? `<div class="s">${[where, status].filter(Boolean).join(" · ")}</div>` : ""}`;
 }
-map.on("mouseleave", "tt-trains", () => {
+function leaveTrain() {
   map.getCanvas().style.cursor = "";
   popup._ttKey = null;
   popup.remove();
-});
+}
+map.on("mouseleave", "tt-trains", leaveTrain);
 
 map.on("dragstart", () => state.follow && setFollow(false));
 
