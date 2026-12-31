@@ -34,7 +34,7 @@ const byZoom = (stops, z) => {
   return stops[stops.length - 1][1];
 };
 const PILL_W = [[13, 4.5], [14, 6], [15, 7.5], [16, 9.5], [17, 13]];         // a car's width
-const GAP = [[14, 1.3], [15, 1.8], [17, 3]];                                 // between cars
+const EDGE = [[14, 1.3], [16, 1.7], [17, 2.1]];                              // the white around a train, and between its cars
 const ROOM = [[13.5, 34], [15, 56], [15.8, 76], [16.1, 130], [17, 260]];     // how wide a group of trains may stand
 const shade = (hex, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("")}`;
 
@@ -306,7 +306,8 @@ export class TrainCars {
     const list = this.collect(z, (512 * 2 ** z) / WORLD_M, W, H);
     this.drawn = list;
     this.w = byZoom(PILL_W, z);
-    this.arrange(list, z, this.w + 3.2, 80);
+    this.edge = byZoom(EDGE, z);
+    this.arrange(list, z, this.w + 2 * this.edge + 0.2, 80);
     if (!list.length) return null;
     const g = this.g, ratio = map.getPixelRatio();
     g.font = '700 12px "Noto Sans", system-ui, sans-serif';
@@ -355,30 +356,38 @@ export class TrainCars {
         return [p[0] + n[0] * o, p[1] + n[1] * o];
       });
     }
-    for (const a of [...list].sort((p, q) => p.look.selected - q.look.selected || p.look.rank - q.look.rank)) if (a.kept.a > 0) this.train(a, z);
+    for (const a of [...list].sort((p, q) => p.look.selected - q.look.selected || p.look.rank - q.look.rank)) if (a.kept.a > 0) this.train(a);
     this.plates(list, W, H);
     g.globalAlpha = 1;
     if (moving) map.triggerRepaint();
     return { x: x0, y: y0, w, h, u: (w * ratio) / cw, v: (h * ratio) / ch, W, H };
   }
 
-  train(a, z) {
-    const { g, ratio } = this, { q, look, long, cars } = a, n = cars.length;
+  train(a) {
+    const { g, ratio, edge } = this, { q, look, long, cars } = a, n = cars.length;
     const alpha = a.kept.a * (look.faded ? 0.45 : 1), w = this.w * (look.selected ? 1.25 : 1);
     if (long > 0) {
+      // Straight from car end to car end, as the cars are drawn, and stopping
+      // short of the train's two ends by the line's round caps: the white is
+      // then as thick there as along the sides.
+      const ends = q.filter((_, i) => i % 2 === 0), inset = (p, to) => {
+        const d = len(p, to), k = d ? Math.min(w / 2, d / 2) / d : 0;
+        return [p[0] + (to[0] - p[0]) * k, p[1] + (to[1] - p[1]) * k];
+      };
+      [ends[0], ends[n]] = [inset(ends[0], ends[1]), inset(ends[n], ends[n - 1])];
       const line = () => {
         g.beginPath();
-        q.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+        ends.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
       };
       g.lineCap = "round";
       g.globalAlpha = alpha * long;
-      if (look.selected) { line(); g.lineWidth = w + 7; g.strokeStyle = this.host.ink()[0]; g.stroke(); }
+      if (look.selected) { line(); g.lineWidth = w + 2 * edge + 4; g.strokeStyle = this.host.ink()[0]; g.stroke(); }
       g.save();
       g.shadowColor = "rgba(0,0,0,0.38)";
       g.shadowBlur = 3.5 * ratio;
       g.shadowOffsetY = 0.5 * ratio;
       line();
-      g.lineWidth = w + 3;
+      g.lineWidth = w + 2 * edge;
       g.strokeStyle = "#fff";
       g.stroke();
       g.restore();
@@ -391,7 +400,7 @@ export class TrainCars {
         g.globalAlpha = alpha * long * open;
         g.lineCap = "butt";
         g.strokeStyle = "#fff";
-        g.lineWidth = 1.3;
+        g.lineWidth = edge;
         for (let i = 1; i < n; i++) {
           const p = q[2 * i], m = this.normal(q, 2 * i), r = w / 2;
           g.beginPath();
@@ -400,10 +409,9 @@ export class TrainCars {
           g.stroke();
         }
       } else {
-        const gap = byZoom(GAP, z), out = w * 0.18;
         for (let i = 0; i < n; i++) {
           const p = q[2 * i], e = q[2 * i + 2], d = len(p, e);
-          const l = -d / 2 + gap / 2 - (i === n - 1 ? out : 0), r = d / 2 - gap / 2 + (i ? 0 : out);
+          const l = -d / 2 + (i === n - 1 ? 0 : edge / 2), r = d / 2 - (i ? edge / 2 : 0);
           if (r <= l) continue;
           g.save();
           g.translate((p[0] + e[0]) / 2, (p[1] + e[1]) / 2);
