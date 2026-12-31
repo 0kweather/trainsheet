@@ -800,7 +800,7 @@ kbd {
 .rr-cars::-webkit-scrollbar { display: none; }
 .rr-cars.all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rr-car {
-  flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--bg);
+  display: flex; flex-direction: column; flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--bg);
   color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
 }
 .rr-cars.all .rr-car { width: auto; }
