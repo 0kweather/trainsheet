@@ -702,7 +702,9 @@ kbd {
 .train-hero { position: relative; padding-block: 8px 0; background: var(--train-brand); }
 /* Cover the exposed edge on WebKit versions that still rubber-band. */
 .train-hero::before { content: ""; position: absolute; inset: -100vh 0 100%; background: var(--train-brand); pointer-events: none; }
-.train-id { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+/* The railroad always stands on its own line above the name, however long
+   the name is, so the name and its route stay together. */
+.train-id { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .train-id .hero-title, .train-id .agency-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .train-id .agency-name { font-size: var(--fs-sm); }
 .train-id .hero-link, .train-hero .od .arrow { color: inherit; }

@@ -4273,8 +4273,8 @@ function drawDetail() {
     : `data-railroad="${t.agency}"`;
   const hero = `<div class="hero train-hero">
       <div class="train-id">
-        <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2><button type="button" class="hero-link" ${link}>${escTitle(trainTitle(t))}</button></h2></div>
         ${trainTitle(t) !== a.name ? `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(t.agency)}${esc(a.short || a.name)}</span></button>` : ""}
+        <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2><button type="button" class="hero-link" ${link}>${escTitle(trainTitle(t))}</button></h2></div>
       </div>
       ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
       ${consistSection(t)}
@@ -5605,8 +5605,8 @@ function renderLine() {
   el.dataset.stripOf = typical.id;
   const hero = `<div class="hero train-hero plain-hero">
       <div class="train-id">
-        <div class="hero-title"><h2>${escTitle(name)}</h2></div>
         <button type="button" class="agency-name hero-link" data-railroad="${id}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(id)}${esc(a.short || a.name)}</span></button>
+        <div class="hero-title"><h2>${escTitle(name)}</h2></div>
       </div>
       ${consistSection(typical)}
     </div>`;
