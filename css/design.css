@@ -253,15 +253,15 @@ html, body {
 .near-note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Lists on the detail pages: each a card of its own. */
-.rr-trains, .rr-stations, .deps, .rr-lines, .served-by, .stops-scroll {
+.rr-trains, .rr-stations, .rr-lines, .served-by, .stops-scroll {
   margin: 8px 0 0;
   padding: 0;
   border-radius: var(--r-card);
   background: var(--group);
   overflow: hidden;
 }
-.rr-trains > *, .rr-stations > *, .deps > * { position: relative; border-radius: 0; }
-.rr-trains > * + *::before, .rr-stations > * + *::before, .deps > * + *::before {
+.rr-trains > *, .rr-stations > * { position: relative; border-radius: 0; }
+.rr-trains > * + *::before, .rr-stations > * + *::before {
   content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 0.5px; background: var(--line);
 }
 .rr-trains .result, .rr-stations .result { background: transparent; }
@@ -271,34 +271,82 @@ html, body {
 .served-by .sb-row { margin: 0 -8px; }
 .sb-lines { margin-left: 22px; }
 .stops-scroll { padding: 6px 14px; }
-/* The countdown has its own column. Only the secondary line name
- * yields space when there is a track or a long delay to show. */
-.dep { border-radius: 0; padding: 9px 12px; column-gap: 8px; }
-.dep .what { gap: 5px; line-height: 1.2; }
-.dep .title { font-size: var(--fs-md); letter-spacing: -0.02em; }
-.dep-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; color: var(--muted); font-size: var(--fs-xs); }
-.dep-meta .status-t { font-weight: 600; }
-.dep-line { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Station board. Keep times and assignment signs aligned even when the
+ * destination wraps or the railroad has not posted a track. */
+.board-info {
+  flex: none; display: grid; place-items: center; border: 0; border-radius: 50%;
+  color: var(--accent); background: var(--fill); width: 34px; height: 34px;
+}
+.board-info:hover, .board-filters button:hover { background: var(--hover); }
+.board-filters, .board-footer, .board-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.board-filters { margin: 12px 0 0; }
+.board-filters button {
+  display: inline-flex; align-items: center; gap: 5px; background: transparent;
+  border: 1px solid var(--line); border-radius: var(--r-pill); padding: 5px 10px;
+  font-size: var(--fs-xs); font-weight: 600; max-width: 100%; overflow-wrap: anywhere;
+}
+.board-filters button[aria-pressed="true"] { background: var(--text); color: var(--panel-solid); }
+.board-filters i, .dep-meta i { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.board-labels, .dep {
+  display: grid; grid-template-columns: 24% minmax(0, 1fr) 16%; gap: 6px;
+  align-items: center; overflow-wrap: anywhere; text-align: start;
+}
+.board-labels { margin: 14px 0 6px; font-size: var(--fs-xs); color: var(--muted); }
+.board-labels > :last-child { text-align: center; }
+.board-rows > *, .board-footer { border-top: 1px solid var(--line); }
+.dep { min-height: 62px; width: 100%; padding: 9px 0; border: 0; background: transparent; }
+button.dep:is(:hover, :focus-visible, [aria-expanded="true"]) .title { color: var(--accent); }
+.dep .when, .dep .what, .dep-track { display: grid; gap: 3px; line-height: 1.25; min-width: 0; }
+.dep .when, .dep-track, .board-path { font-variant-numeric: tabular-nums; }
+.dep .when strong { font-size: var(--fs-md); letter-spacing: -0.03em; }
+.dep .title { font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.02em; }
+.dep .when > span, .dep-meta, .board-preview, .board-footer { font-size: var(--fs-xs); color: var(--muted); }
+.dep-meta i { margin-inline-end: 5px; }
+.dep .status-t { font-weight: 600; }
 .dep .status-t.good { color: var(--good); }
 .dep .status-t.warn { color: var(--warn); }
 .dep .status-t.bad { color: var(--bad); }
 .dep .status-t.inferred { text-decoration: underline dotted; text-underline-offset: 2px; }
+.dep-track { justify-items: center; color: var(--muted); font-size: var(--fs-2xs); text-align: center; }
+.dep-track b {
+  min-width: 34px; max-width: 100%; background: #ffe49a; color: #38290a; font-size: var(--fs-md);
+  border-radius: var(--r-sm); padding: 4px; line-height: 1.15;
+}
+:root[data-theme="dark"] .dep-track b:not(.usual) { background: #f6cf68; }
+.dep-track b.usual { background: transparent; color: var(--muted); border: 1.5px dashed currentColor; }
+.board-preview { padding: 2px 0 14px; overflow-wrap: anywhere; }
+.board-preview p { margin: 6px 0; }
+.board-path { display: flex; margin: 14px 0; }
+.board-path > span { position: relative; flex: 1; text-align: center; padding-top: 16px; font-size: var(--fs-2xs); }
+.board-path strong { display: block; color: var(--text); font-size: var(--fs-xs); font-weight: 600; }
+.board-path > span:first-child { text-align: left; }
+.board-path > span:last-child { text-align: right; }
+.board-path > span::before, .board-path > span::after { content: ""; position: absolute; background: var(--c); }
+.board-path > span::before { inset: 4px 0 auto; height: 3px; }
+.board-path > span::after {
+  top: 0; left: calc(50% - 5px); width: 11px; height: 11px; background: var(--panel-solid);
+  border-radius: 50%; border: 2px solid var(--c);
+}
+.board-path > span.here::after { background: var(--c); }
+.board-path > span:first-child::after { left: 0; }
+.board-path > span:last-child::after { left: auto; right: 0; }
+.board-actions { margin-top: 10px; }
+.board-actions .btn { flex: 1 auto; min-height: 36px; justify-content: center; white-space: normal; }
+.board-footer { padding-top: 5px; gap: 4px 12px; }
+.board-age { margin-inline-end: auto; }
+.board-age::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--good); border-radius: 50%; }
+.board-age.stale::before { background: var(--warn); }
+.board-footer button { background: none; border: none; padding: 8px 0; color: var(--accent); font-weight: 600; }
+@media (pointer: coarse) {
+  .board-info { width: 44px; height: 44px; }
+  .board-filters button, .board-footer button, .board-actions .btn, .station-board #station-view button { min-height: 44px; }
+}
 .trk {
   min-height: 21px; padding: 2px 6px; border-radius: var(--r-xs); box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center;
   background: #121417; color: #fff; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0;
 }
 :root[data-theme="dark"] .trk { background: #f2f2f7; color: #121417; }
-/* A usual track, not yet posted: the same sign, dashed and empty. */
-:root .trk.likely { background: transparent; color: var(--muted); border: 1.5px dashed var(--faint); }
-.cd { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cd strong { font-family: var(--font-rounded); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.02em; }
-.cd strong small { font-size: var(--fs-2xs); font-weight: 600; margin-left: 1px; color: var(--muted); }
-.cd > span { font-size: var(--fs-2xs); color: var(--muted); }
-.cd.warn strong { color: var(--warn); }
-.cd.bad strong { color: var(--bad); }
-.cd.far strong { font-size: var(--fs-base); }
-
 /* Section headings: bold, sentence case, like an app's own sections. */
 .section-title {
   margin: 26px 0 0;
@@ -344,13 +392,13 @@ html, body {
 .train-hero h2, .station-title h2 { font-size: var(--fs-title); overflow-wrap: anywhere; }
 .train-hero .od { margin-top: 6px; font-size: var(--fs-base); overflow-wrap: anywhere; }
 .train-hero .consist-strip { padding-bottom: 0; }
-.station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.station-title { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; }
 /* The symbol stands on the name's first line, as tall as its capitals. */
-.station-title h2 { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.station-title h2 { flex: 1; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
 .station-title h2 svg { flex: none; height: 0.73em; height: 1cap; aspect-ratio: 16 / 19; color: var(--muted); }
 .station-title h2 span { min-width: 0; }
 .station-facts { margin: 0; color: var(--muted); }
-#station-view { flex: 1; margin: 0; order: -1; }
+#station-view { margin: 0; }
 #station-view button { font-weight: 600; min-height: 32px; }
 #train-detail > .station-hero + .station-board { padding-top: 3px; border-top: none; }
 @media (max-width: 720px) {
@@ -363,7 +411,7 @@ html, body {
 @media (max-width: 360px) {
   .train-hero h2 { font-size: var(--fs-lg); }
   .train-hero .od, .dep .title { font-size: var(--fs-base); }
-  .dep { padding-inline: 9px; }
+  .dep .when strong { font-size: var(--fs-sm); }
 }
 
 /* Big rounded numbers, like widgets. */
@@ -1771,10 +1819,9 @@ body.hist-map:not(.panel-away) :is(.ov-pins, .ov-near) { display: none; }
  * plate column and every row's words start on one line. Each row sized its
  * own before: under a five-digit train, a three-digit one's destination
  * began 20px further left. */
-.deps { grid-template-columns: minmax(0, 1fr) minmax(56px, auto); gap: 0 8px; }
 .rr-trains { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
-.deps > *, .rr-trains > * { grid-column: 1 / -1; }
-.deps > .dep, .rr-trains > .result { grid-template-columns: subgrid; }
+.rr-trains > * { grid-column: 1 / -1; }
+.rr-trains > .result { grid-template-columns: subgrid; }
 .rr-trains > .result > .plate { justify-self: start; }
 
 /* ---------- Search results: one line for every kind ----------
@@ -1813,4 +1860,4 @@ body.hist-map:not(.panel-away) :is(.ov-pins, .ov-near) { display: none; }
  * A time or a count is in the rounded figures the tiles and countdowns
  * already use, each digit the same width, wherever it stands alone: a
  * stop's time, a departure's, a section's count. */
-.stops:not(.line-stops) .time, .cd, .rr-count, .notices-count, .tb-eta { font-family: var(--font-rounded); font-variant-numeric: tabular-nums; }
+.stops:not(.line-stops) .time, .rr-count, .notices-count, .tb-eta { font-family: var(--font-rounded); font-variant-numeric: tabular-nums; }

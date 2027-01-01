@@ -90,6 +90,8 @@ const state = {
   car: null,
   // A station's page lists departures or arrivals.
   stationView: "dep",
+  stationBoard: null,
+  predictionsAt: null,
   // The open station's notices and (NJ Transit) its departure board's tracks:
   // { id, notices: [...], tracks: Map(train number -> track) }.
   stationExtras: null,
@@ -2463,7 +2465,7 @@ function tick() {
 }
 setTimeout(tick, 2000);
 // The selected train's panel (its last GPS report, "3 min ago") ages too.
-setInterval(() => !document.hidden && state.selected && renderDetail(), 10000);
+setInterval(() => !document.hidden && (state.selected || state.station) && renderDetail(), 10000);
 
 
 
@@ -5108,23 +5110,41 @@ function statusLabel(text) {
   return T(text);
 }
 
-// A station's next train: its plate, where it's going, the track as a
-// platform-sign badge, and a countdown tile (the clock time beneath).
-function departureRow({ id, agency, color, badge, title, operator, sub, time, tz, status, statusCls, inferred, track, likely }) {
-  const min = time ? Math.round((time - Date.now()) / 60000) : null;
-  const clock = time ? fmtTime(new Date(time).toISOString(), tz) : "";
-  const big = min == null ? "—" : min <= 0 ? T("Now") : min < 60 ? `${min}<small>min</small>` : esc(clock);
-  const small = min == null ? "" : min < 60 ? clock : T("in {time}", { time: fmtIn(time) });
-  const statusHtml = status ? `<span class="status-t ${statusCls}${inferred ? " inferred" : ""}"${inferred ? ` title="${INFERRED_TITLE}"` : ""}>${esc(status)}</span>` : "";
-  const platform = track ? `<span class="trk">${esc(T("Track {n}", { n: track }))}</span>`
-    : likely ? `<span class="trk likely" title="${esc(likely.title)}" aria-label="${esc(likely.title)}">${esc(T("Track {n}", { n: likely.tracks.join("/") }))}</span>` : "";
-  const inner = `<span class="what"><span class="title">${escTitle(title)}</span>
-      <span class="dep-meta">${plate(badge, color, "xs")}${operator && operator !== badge ? `<span>${rrLink(agency, operator)}</span>` : ""}${platform}${statusHtml}
-        ${sub ? `<span class="dep-line" title="${esc(sub)}">${esc(sub)}</span>` : ""}</span></span>
-    <span class="cd${statusCls === "warn" || statusCls === "bad" ? ` ${statusCls}` : ""}${min >= 60 ? " far" : ""}"><strong>${big}</strong>${small ? `<span>${esc(small)}</span>` : ""}</span>`;
-  return id
-    ? `<button class="dep" data-select="${esc(id)}">${inner}</button>`
-    : `<div class="dep">${inner}</div>`;
+// The board uses the same clock, track and delay conventions as train pages.
+// A missing time (a feed that only gives the next stop) stays unknown.
+function departureRow(st, row, arrivals) {
+  const { train, agency, number, title, sub, time, tz, status, statusCls, inferred, track, likely } = row;
+  const a = AGENCIES[agency], open = train && state.stationBoard.open === train.id;
+  const due = !time ? "" : time <= Date.now() + 30000 ? T("Now") : T("in {time}", { time: fmtIn(time) });
+  const showStatus = status && (status !== T("On time") || !due);
+  const note = showStatus ? `<span class="status-t ${statusCls}${inferred ? " inferred" : ""}"${inferred ? ` title="${esc(INFERRED_TITLE)}"` : ""}>${esc(status)}</span>` : esc(due);
+  const platform = track ? `<b aria-label="${esc(T("Track {n}", { n: track }))}">${esc(track)}</b>`
+    : likely ? `<b class="usual" title="${esc(likely.title)}">${esc(likely.tracks.join("/"))}</b>${T("Usual")}` : "—";
+  const meta = [a.short || a.name, number].filter(Boolean).join(" ");
+  const inner = `<span class="when"><strong>${esc(fmtTime(time, tz || st.tz) || "—")}</strong><span>${note}</span></span>
+    <span class="what"><span class="title">${escTitle(title)}</span>
+      <span class="dep-meta"><i style="background:${a.color}"></i>${esc(meta)}${sub && (arrivals || !train) ? " · " + esc(sub) : ""}</span></span>
+    <span class="dep-track">${platform}</span>`;
+  if (!train) return `<div class="dep">${inner}</div>`;
+  return `<div class="board-entry"><button type="button" class="dep" data-board-train="${esc(train.id)}" aria-expanded="${open}">${inner}</button>
+    ${open ? boardPreview(st, row, arrivals) : ""}</div>`;
+}
+
+// The selected station, the adjacent stop and the far end, in travel order.
+// Some feeds have no itinerary. Those still have a train page and tracking.
+function boardPreview(st, { train: t, time, likely }, arrivals) {
+  const stops = t.stops || [], here = stops.findIndex((s) => st.keys.has(s.key));
+  const indices = arrivals ? [0, here - 1, here] : [here, here + 1, stops.length - 1];
+  const points = here < 0 ? [] : [...new Set(indices)].filter((i) => stops[i]);
+  const path = points.length < 2 ? "" : `<div class="board-path" style="--c:${AGENCIES[t.agency].color}">${points.map((i) => {
+    const s = stops[i], at = i === here ? time : (arrivals ? s.dep : s.arr) || s.time;
+    return `<span class="${i === here ? "here" : ""}"><strong>${escTitle(i === here ? st.name : s.name)}</strong>${esc(fmtTime(at, s.tz) || "—")}</span>`;
+  }).join("")}</div>`;
+  return `<div class="board-preview">
+      <div>${dots(rrLink(t.agency, undefined, { own: true }), esc(t.route))}</div>
+      ${likely ? `<p>${esc(likely.title)}</p>` : ""}${path}
+      <div class="board-actions"><button type="button" class="btn small" data-select="${esc(t.id)}">${T("Train details")} ›</button>${trackButton(t)}</div>
+    </div>`;
 }
 
 const WHEELCHAIR_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="4" r="2" fill="currentColor"/><path d="M10 7.5v6h5.5l2.5 5.5M10 10.5h5M7.8 11.3a5.5 5.5 0 1 0 7.7 6.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -5133,11 +5153,13 @@ const WHEELCHAIR_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hi
 const clockIn = (ms, tz) => {
   try { return dateFormat({ ...clockOptions(), timeZone: tz }).format(new Date(ms)); } catch { return ""; }
 };
-// The station's local time, when it isn't what the page's times are shown in.
-function localTimeNote(st) {
-  if (!st.tz || state.timeZone === "station") return "";
-  const now = Date.now(), shown = clockIn(now, state.timeZone || undefined), there = clockIn(now, st.tz);
-  return there && there !== shown ? T("Local time {time}", { time: there }) : "";
+// Name the clock zone, especially when a remote station and the reader
+// disagree. The times on the board follow the user's Settings.
+function boardClock(st) {
+  const timeZone = state.timeZone === "station" ? st.tz : undefined;
+  try {
+    return dateFormat({ ...clockOptions(), timeZone: timeZone || undefined, timeZoneName: "short" }).format(new Date());
+  } catch { return fmtTime(Date.now(), st.tz); }
 }
 
 function renderStation() {
@@ -5159,40 +5181,66 @@ function renderStation() {
     const t = p.trainId && state.trains.get(p.trainId);
     if (t) listed.add(t.id);
     rows.push({
-      sort: time,
-      html: departureRow({
-        id: t?.id, agency: "mbta", color: AGENCIES.mbta.color, badge: p.number || "MBTA",
-        operator: AGENCIES.mbta.short,
-        title: arrivals && t?.origin ? t.origin : p.headsign || p.route,
-        sub: p.route, time, tz: p.tz, status: p.status || "", statusCls: "neutral", track: p.track,
-      }),
+      train: t, agency: "mbta", number: p.number, time, tz: p.tz, track: p.track,
+      title: arrivals ? t?.origin || p.route : p.headsign || p.route,
+      sub: arrivals ? t && whereNow(t, st) : p.route, status: p.status, statusCls: "neutral",
     });
   }
   for (const d of trainsDue(st, trains)) {
     if (listed.has(d.train.id) || (state.predictions && d.train.agency === "mbta")) continue;
     if (arrivals ? d.originates : d.terminates) continue;
     listed.add(d.train.id);
-    const t = d.train, a = AGENCIES[t.agency];
+    const t = d.train;
     const time = (arrivals ? d.arr : d.dep) ?? d.time;
     const late = d.here ? { text: T("At station"), cls: "good" } : lateText(d.lateMin);
     const track = d.track || (t.agency === "njt" && extras?.tracks?.get(String(t.number))) || null;
     const likely = track ? null : usualTrack(st, t);
     rows.push({
-      sort: time ?? Date.now(),
-      likely: Boolean(likely),
-      html: departureRow({
-        id: t.id, agency: t.agency, color: a.color, badge: t.number || a.short,
-        title: (arrivals ? t.origin : t.destination) || trainTitle(t), operator: a.short,
-        // Arrivals say where the train is now, for whoever's meeting it.
-        sub: arrivals ? (!d.here && whereNow(t, st)) : t.route,
-        time, tz: d.tz, status: late.text, statusCls: late.cls, inferred: Boolean(t.inferred) && !d.here,
-        track, likely,
-      }),
+      train: t, agency: t.agency, number: t.number, time, tz: d.tz, track, likely,
+      title: (arrivals ? t.origin : t.destination) || trainTitle(t),
+      sub: arrivals && !d.here && whereNow(t, st),
+      status: late.text, statusCls: late.cls, inferred: Boolean(t.inferred) && !d.here,
     });
   }
-  rows.sort((x, y) => x.sort - y.sort);
+  const now = Date.now();
+  rows.sort((x, y) => (x.time ?? now) - (y.time ?? now));
+  const info = state.stationBoard.info;
+  const outHere = unservedHere(st);
+  const there = st.tz && state.timeZone !== "station" && clockIn(now, st.tz);
+  const local = there && there !== clockIn(now, undefined) ? T("Local time {time}", { time: there }) : "";
+  const access = st.access === 1 ? `<span class="access yes">${WHEELCHAIR_ICON}${T("Step-free access")}</span>`
+    : st.access === 0 ? `<span class="access no">${WHEELCHAIR_ICON}${T("Not step-free")}</span>` : "";
 
-  const loading = (st.agencies.includes("mbta") && state.predictions === null) || st.agencies.some(isLoading);
+  const liftsOut = extras?.lifts?.lifts.some((l) => l.out);
+  const liftsHtml = liftsSection(extras?.lifts);
+  const hero = `<div class="hero station-hero" data-bar-sub="${esc(st.place || "")}">
+      <div class="station-title"><h2><svg viewBox="4 2 16 19" role="img" aria-label="${T("Station")}"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span>${esc(st.name)}</span></h2>
+        <button type="button" class="board-info" data-board-info aria-pressed="${info}" aria-label="${T("Station information")}">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            ${info ? '<path d="M6 6l12 12M18 6 6 18"/>' : '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/>'}</svg>
+        </button></div>
+      <p class="station-facts"><span>${dots(esc(boardClock(st)), esc(local), st.place !== st.name && esc(st.place))}</span>${access}</p>
+      ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
+        <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
+      ${worksNote(st)}
+    </div>`;
+  const active = document.activeElement;
+  const focused = active?.closest(".station-board, .station-hero") && active;
+  renderParts(el, `station:${st.id}`, [hero,
+    liftsOut ? liftsHtml : "",
+    noticesBlock(extras?.notices || [], null, T("Station notices")),
+    nextTrainsSection(st, rows, arrivals),
+    info ? rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${stationRailroads(st, outHere)}</ul>`) : "",
+    info ? atStation(st, extras) : "",
+    info && !liftsOut ? liftsHtml : ""]);
+  // Live refreshes replace the board when times change. Keep keyboard focus.
+  if (focused && !focused.isConnected) {
+    const key = Object.keys(focused.dataset)[0];
+    if (key) [...el.querySelectorAll("button")].find((b) => b.dataset[key] === focused.dataset[key])?.focus({ preventScroll: true });
+  }
+}
+
+function stationRailroads(st, outHere) {
   // Served by: each railroad (opening its page), its lines folded under it
   // (each opening the line's page). Lines come from its timetables and the
   // routes of trains stopping here (Amtrak's, whose stations name no lines);
@@ -5209,8 +5257,7 @@ function renderStation() {
   const lineRow = (l) => {
     return `<li><button type="button" class="rr-line" data-open-line="${esc(l.name)}" data-line-railroad="${l.agency}"><span class="served-name">${lineMark(l.agency, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : T("none running")} ›</span></button></li>`;
   };
-  const outHere = unservedHere(st);
-  const servedBy = st.members.map((m) => {
+  return st.members.map((m) => {
     const a = AGENCIES[m.agency];
     const out = outHere.some((d) => d.agency === m.agency);
     const lines = [...onLines.values()].filter((l) => l.agency === m.agency).sort((x, y) => y.running - x.running || x.name.localeCompare(y.name));
@@ -5226,28 +5273,6 @@ function renderStation() {
       ${open ? `<ul class="sb-lines">${lines.map(lineRow).join("")}</ul>` : ""}
     </li>`;
   }).join("");
-  const local = localTimeNote(st);
-  const access = st.access === 1 ? `<span class="access yes">${WHEELCHAIR_ICON}${T("Step-free access")}</span>`
-    : st.access === 0 ? `<span class="access no">${WHEELCHAIR_ICON}${T("Not step-free")}</span>` : "";
-
-  const liftsOut = extras?.lifts?.lifts.some((l) => l.out);
-  const liftsHtml = liftsSection(extras?.lifts);
-  // The station symbol, as tall as the name's capitals; the city is the
-  // scrolled bar's second line only (fillPageBar).
-  const hero = `<div class="hero station-hero" data-bar-sub="${esc(st.place || "")}">
-      <div class="station-title"><h2><svg viewBox="4 2 16 19" role="img" aria-label="${T("Station")}"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span>${esc(st.name)}</span></h2>
-        ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}</div>
-      ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
-        <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
-      ${worksNote(st)}
-    </div>`;
-  renderParts(el, `station:${st.id}`, [hero,
-    liftsOut ? liftsHtml : "",
-    nextTrainsSection(rows, arrivals, loading),
-    noticesBlock(extras?.notices || [], null, T("Station notices")),
-    rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${servedBy}</ul>`),
-    atStation(st, extras),
-    liftsOut ? "" : liftsHtml]);
 }
 
 // Construction at a station: one piece is a note that opens its page; more
@@ -5958,27 +5983,41 @@ function renderLine() {
   }
 }
 
-// A station's next trains: a folding section whose heading also switches
-// between departures and arrivals.
-function nextTrainsSection(rows, arrivals, loading) {
-  const open = !state.rrCollapsed.has("next");
-  return `<section class="rr-sec station-board${open ? "" : " collapsed"}">
-    <div class="deps-head">
-      <h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="next" aria-label="${esc(T("Next trains"))}" aria-expanded="${open}">
-        ${open ? "" : T("Next trains")} <span class="rr-count">${Math.min(rows.length, 14)}</span>
-        <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button></h3>
-      ${open ? `<div class="segmented two" id="station-view" role="group" aria-label="${esc(T("Next trains"))}">
-        <button data-station-view="dep" aria-pressed="${!arrivals}">${T("Departures")}</button>
-        <button data-station-view="arr" aria-pressed="${arrivals}">${T("Arrivals")}</button>
-      </div>` : ""}
-    </div>
-    ${open ? `<div class="deps">
-      ${rows.length ? rows.slice(0, 14).map((r) => r.html).join("")
-        : loading ? skeletonRows() : `<p class="empty">${T(arrivals ? "No live trains are reporting an arrival here right now." : "No live trains are reporting a departure here right now.")}</p>`}
-    </div>
-    <p class="estimate-note">${T("Times are live predictions from each railroad.")}${rows.slice(0, 14).some((r) => r.likely)
-      ? ` ${T("A dashed track isn't posted yet: it's where that train has usually been on recent days.")}` : ""}</p>` : ""}
+const BOARD_SIZE = 6;
+function nextTrainsSection(st, rows, arrivals) {
+  const board = state.stationBoard;
+  const tabs = `<div class="segmented two" id="station-view" role="group" aria-label="${T("Next trains")}">
+      <button data-station-view="dep" aria-pressed="${!board.info && !arrivals}">${T("Departures")}</button>
+      <button data-station-view="arr" aria-pressed="${!board.info && arrivals}">${T("Arrivals")}</button>
+    </div>`;
+  if (board.info) return `<section class="rr-sec station-board">${tabs}</section>`;
+  const filters = st.agencies.length < 2 ? "" : `<div class="board-filters" role="group" aria-label="${T("Railroad")}">
+    ${["", ...st.agencies].map((id) => {
+      const a = AGENCIES[id];
+      return `<button data-board-filter="${esc(id)}" aria-pressed="${board.agency === id}">${a ? `<i style="background:${a.color}"></i>${esc(a.short || a.name)}` : T("All")}</button>`;
+    }).join("")}</div>`;
+  // Filter before paging so a less frequent railroad is always reachable.
+  const matches = board.agency ? rows.filter((r) => r.agency === board.agency) : rows;
+  const last = Math.max(0, Math.ceil(matches.length / BOARD_SIZE) - 1);
+  board.page = Math.min(board.page, last);
+  const start = board.page * BOARD_SIZE, shown = matches.slice(start, start + BOARD_SIZE);
+  const agencies = board.agency ? [board.agency] : st.agencies;
+  const loading = agencies.some((id) => isLoading(id) || (id === "mbta" && state.predictions === null));
+  const empty = loading ? skeletonRows() : `<p class="empty">${T(arrivals ? "No live trains are reporting an arrival here right now." : "No live trains are reporting a departure here right now.")}</p>`;
+  // Use the oldest refresh among the displayed feeds, never a render time.
+  const updated = Math.min(...[...new Set(shown.map((r) => r.agency))].map((id) => {
+    if (id === "mbta" && state.predictions) return state.predictionsAt;
+    const source = SOURCES.find((s) => s.agencies.includes(id));
+    return state.sourceStatus[source?.id]?.at || 0;
+  }));
+  const stamp = updated && Number.isFinite(updated) ? `<span class="board-age${Date.now() - updated > 120000 ? " stale" : ""}">${esc(T("Updated {ago}", { ago: fmtAgo(updated) }))}</span>` : "";
+  return `<section class="rr-sec station-board">${tabs}${filters}
+    ${shown.length ? `<div class="board-labels"><span>${T("Time")}</span><span>${T(arrivals ? "From" : "Destination")}</span><span>${T("Track {n}", { n: "" }).trim()}</span></div>
+    <div class="board-rows">${shown.map((row) => departureRow(st, row, arrivals)).join("")}</div>
+    <div class="board-footer">${stamp}
+      ${board.page ? `<button data-board-page="-1">‹ ${T("Earlier trains")}</button>` : ""}
+      ${board.page < last ? `<button data-board-page="1">${T("Later trains")} ›</button>` : ""}
+    </div>` : empty}
   </section>`;
 }
 
@@ -6211,7 +6250,7 @@ function offStops(t, fromKey) {
 // for a train already tracked too, so both stops can be changed. Signed in
 // or not, everyone is asked; only a signed-in rider's ride goes to their
 // trips (finishRide).
-function openTrackSheet(t, { riding = null, confirmed = false } = {}) {
+function openTrackSheet(t, { riding = null, confirmed = false, boardingKey = null } = {}) {
   const left = stopsAhead(t);
   const rec = state.tracked.find((r) => r.id === t.id);
   if (!left.length) {
@@ -6225,7 +6264,7 @@ function openTrackSheet(t, { riding = null, confirmed = false } = {}) {
     : planned && left.includes(planned) ? planned.key : left[left.length - 1].key;
   const isRiding = rec ? rec.riding !== false : riding ?? true;
   const board = boardStops(t);
-  const guess = rec?.fromKey || (trip && stopOfTrip(t, trip.from_key, trip.from_name)?.key) || boardingGuess(t)?.key || null;
+  const guess = rec?.fromKey || (trip && stopOfTrip(t, trip.from_key, trip.from_name)?.key) || boardingKey || boardingGuess(t)?.key || null;
   // (A train sitting at its last stop but one has the guess at the end of the list.)
   const from = !isRiding ? null : board.some((s) => s.key === guess) ? guess : board[board.length - 1]?.key || null;
   // A train with nowhere to have got on (one stop listed) has only the second step.
@@ -6720,11 +6759,16 @@ async function refreshPredictions(st) {
   const place = st.members.find((m) => m.agency === "mbta");
   if (!place || state.station !== st.id) return;
   try {
-    state.predictions = await mbtaPredictions(place.id);
+    const predictions = await mbtaPredictions(place.id);
+    if (state.station !== st.id) return;
+    state.predictions = predictions;
+    state.predictionsAt = Date.now();
   } catch {
+    if (state.station !== st.id) return;
     state.predictions = [];
+    state.predictionsAt = null;
   }
-  if (state.station === st.id) renderDetail();
+  renderDetail();
 }
 // A station's notices, and its NJ Transit departure board for the tracks
 // (through the relay).
@@ -6757,8 +6801,10 @@ function selectStation(id, { fly = true } = {}) {
   state.railroad = null;
   state.line = null;
   state.work = null;
+  if (state.stationBoard?.id !== id) state.stationBoard = { id, agency: "", page: 0, open: null, info: false };
   state.station = id;
   state.predictions = null;
+  state.predictionsAt = null;
   syncBack();
   setFollow(false);
   setUrlSelection();
@@ -7128,7 +7174,32 @@ on("train-detail", "click", (e) => {
   const stopLink = e.target.closest("[data-stop-station]");
   if (stopLink) return openStop(stopLink);
   const view = e.target.closest("[data-station-view]");
-  if (view) { state.stationView = view.dataset.stationView; return renderDetail(); }
+  const control = view || e.target.closest("[data-board-filter], [data-board-train], [data-board-page], [data-board-info]");
+  if (control) {
+    const board = state.stationBoard;
+    const { stationView, boardFilter, boardTrain, boardPage } = control.dataset;
+    if (view || boardFilter != null) {
+      if (view) state.stationView = stationView;
+      else board.agency = boardFilter;
+      board.page = 0;
+      board.open = null;
+      board.info = false;
+    } else if (boardPage) {
+      board.page += Number(boardPage);
+      board.open = null;
+    } else if (boardTrain) board.open = board.open === boardTrain ? null : boardTrain;
+    else board.info = !board.info;
+    renderDetail();
+    const el = $("train-detail");
+    const next = el.querySelector(".dep[aria-expanded=true]");
+    if (boardPage) el.scrollTop = 0;
+    if (boardTrain && board.open) {
+      if (isPhone) setSheet("expanded");
+      next?.closest(".board-entry")?.scrollIntoView({ block: "nearest" });
+    }
+    if (e.detail === 0 && boardPage) el.querySelector("button.dep")?.focus({ preventScroll: true });
+    return;
+  }
   const fig = e.target.closest("[data-car]");
   if (fig) return openCar(fig);
   const info = e.target.closest("[data-consist-info]");
@@ -7199,8 +7270,13 @@ on("train-detail", "click", (e) => {
   const track = e.target.closest("[data-track]");
   if (track) {
     const t = state.trains.get(track.dataset.track);
-    if (t) openTrackSheet(t);
-    return;
+    if (!t) return;
+    // The tracking dialog belongs to the train page. Back returns to this
+    // station with the same railroad, page and expanded train.
+    const st = state.station && state.stations.get(state.station);
+    const boardingKey = st && state.stationView === "dep" && boardStops(t).find((s) => st.keys.has(s.key))?.key;
+    if (st) select(t.id, { fly: false });
+    return openTrackSheet(t, { boardingKey });
   }
   const stop = e.target.closest("[data-untrack]");
   if (stop) return untrack(stop.dataset.untrack);
