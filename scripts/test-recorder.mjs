@@ -71,4 +71,56 @@ assert.equal(stopsAhead(train([stop("B", 13, "next", { scheduled: iso(10) })], {
   const old = { ...tt, start: "2026-12-01", trips: { 7: [[16383, "Line", [["B", 610, 610], ["C", 620, 620]]], [96, "Line", [["B", 610, 610], ["C", 640, 640]]]] } };
   assert.deepEqual(stopsAhead(train([stop("B", 13, "next"), stop("C", 23)]), src, old, t0).map((s) => [s.code, (s.at - s.sch) / MIN]), [["B", 3]]);
 }
+
+// ---------- In the relay's Stores ----------
+// One Store ("recorder") reads, each source's own ("delays:<source>") keeps
+// its trips, and no timer is left running: a Store is billed until it ends.
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const real = globalThis.setTimeout, stop_ = globalThis.clearTimeout, pending = new Set();
+  globalThis.setTimeout = (fn, ms, ...a) => { const id = real(() => { pending.delete(id); fn(...a); }, ms); if (!/node:internal\/deps/.test(new Error().stack)) pending.add(id); return id; }; // (Node's own fetch keeps one)
+  globalThis.clearTimeout = (id) => { pending.delete(id); stop_(id); };
+  const { default: relay, Store } = await import("../relay/worker.js");
+  const stores = new Map();
+  const make = (name) => {
+    const kv = new Map(), db = new DatabaseSync(":memory:");
+    const exec = (q, ...v) => { const st = db.prepare(q); const rows = /^\s*SELECT/i.test(q) ? st.all(...v) : (st.run(...v), []); return { toArray: () => rows }; };
+    const storage = { kv, sql: { exec }, get: async (k) => structuredClone(kv.get(k)), put: async (k, v) => void kv.set(k, structuredClone(v)), list: async ({ prefix }) => new Map([...kv].filter(([k]) => k.startsWith(prefix))) };
+    return { storage, store: new Store({ storage, waitUntil() {} }, env) };
+  };
+  const at = (name) => stores.get(name) || stores.set(name, make(name)).get(name);
+  const env = { STORE: { idFromName: (n) => n, get: (n) => ({ fetch: (u, init) => at(n).store.fetch(new Request(u, init)) }) } };
+
+  // Irish Rail's feed answers with no trains; one last heard of 50 minutes ago is over.
+  let asked = 0;
+  const { relays } = await import("../relay/recorder-shim.js");
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  const now = Date.now(), min = Math.round(now / MIN);
+  at("recorder").storage.kv.set("running:irishrail", JSON.stringify({ "irishrail|A123|2026-12-27": { seen: now - 50 * MIN, s: { DUBLN: [min - 60, 3, 1], CORK: [min - 52, 7, 2] } } }));
+  relays.clear();
+  const wasFetch = relay.fetch;
+  relay.fetch = async () => { asked++; return new Response("<ArrayOfObjTrainPositions></ArrayOfObjTrainPositions>"); };
+  const read = await env.STORE.get("recorder").fetch("https://store/everywhere/read?src=irishrail", { method: "POST" });
+  relay.fetch = wasFetch;
+  assert.equal(await read.text(), "ok");
+  assert(asked > 0);
+  assert.deepEqual(JSON.parse(at("recorder").storage.kv.get("running:irishrail")), {}, "over, so no longer running");
+  const got = await (await relay.fetch(new Request("https://relay/delays/irishrail/A123"), env, { waitUntil() {} })).json();
+  assert.deepEqual(got, { days: ["2026-12-27"], stops: [{ code: "DUBLN", idx: 0, d: [3] }, { code: "CORK", idx: 1, d: [7] }] });
+  const status = await (await relay.fetch(new Request("https://relay/delays"), env, { waitUntil() {} })).json();
+  assert.equal(status.irishrail.wrote, 1);
+  assert.equal(pending.size, 0, "a timer was left running");
+
+  // A feed fetched from outside: answered or refused, its timer stops too.
+  const { createServer } = await import("node:http");
+  const server = createServer((q, r) => { r.statusCode = q.url === "/no" ? 503 : 200; r.end("hello"); });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  assert.equal(await (await fetch(url)).text(), "hello");
+  assert.equal((await fetch(`${url}/no`)).status, 503);
+  server.closeAllConnections(); await new Promise((ok) => server.close(ok));
+  await assert.rejects(fetch(url));
+  assert.equal(pending.size, 0, "a timer was left running");
+  globalThis.setTimeout = real; globalThis.clearTimeout = stop_;
+}
 console.log("recorder: all checks passed");

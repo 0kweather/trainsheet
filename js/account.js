@@ -106,8 +106,8 @@ let remoteAt = null;  // updated_at of the account's copy this device last had
 let lastSig = null;   // the trains and stops last pushed or taken
 let pushTimer;
 const sig = (list) => JSON.stringify(list.map((r) => [r.id, r.number, r.stopKey]));
-const slim = (list) => list.map(({ id, agency, number, route, stopKey, stopName, eta, lastSeen, fromKey, fromName, departAt, riding, confirmed }) =>
-  ({ id, agency, number, route, stopKey, stopName, eta, lastSeen, fromKey, fromName, departAt, riding, confirmed }));
+const slim = (list) => list.map(({ id, agency, number, route, stopKey, stopName, eta, lastSeen, fromKey, fromName, departAt, ride, riding, confirmed }) =>
+  ({ id, agency, number, route, stopKey, stopName, eta, lastSeen, fromKey, fromName, departAt, ride, riding, confirmed }));
 
 async function pullTracked() {
   const { data, error } = await sb.from("user_state").select("tracked, updated_at").maybeSingle();
@@ -184,6 +184,15 @@ async function loadTrips() {
   ctx.tripsChanged?.();
 }
 
+// Saves a ride; on a database made before the ride column
+// (supabase/schema.sql), without it, so the trip itself is always kept.
+async function saveRide(row, save) {
+  const done = await save(row);
+  if (!done.error || !row.ride || !["PGRST204", "42703"].includes(done.error.code)) return done;
+  const { ride, ...rest } = row;
+  return save(rest);
+}
+
 // A tracked train reached the stop it was tracked to (js/app.js): logged as
 // a trip taken. Two devices tracking the same ride log it once (ride_key).
 async function logRide(rec, arrivedAt) {
@@ -198,14 +207,29 @@ async function logRide(rec, arrivedAt) {
     arrive_at: arrivedAt ? new Date(arrivedAt).toISOString() : null,
     status: "taken", source: "tracked", ride_key: `${rec.id}|${day}`,
   };
-  // A trip planned for this train that day becomes the one taken.
+  // When its two stops were due and their tracks (js/app.js, noteRide).
+  const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+  const ends = Object.entries(rec.ride || {}).filter(([, s]) => s).map(([end, s]) => [end, { due: iso(s.due), track: s.track || null }]);
+  if (ends.length) row.ride = Object.fromEntries(ends);
+  // A trip planned for this train that day becomes the one taken: with what
+  // was seen of the stops that are the ones it was planned with.
   if (row.number) {
-    const { data, error } = await sb.from("trips").update({ status: "taken", ride_key: row.ride_key, arrive_at: row.arrive_at })
-      .eq("agency", row.agency).eq("number", row.number).eq("service_date", day).eq("status", "planned").select("id");
+    const { data, error } = await sb.from("trips").select("id, from_key, from_name, to_key, to_name")
+      .eq("agency", row.agency).eq("number", row.number).eq("service_date", day).eq("status", "planned").limit(1);
     if (error) return console.warn("Trainsheet: couldn't log the ride", error);
-    if (data.length) return trips && loadTrips();
+    const plan = data[0];
+    if (plan) {
+      const same = (end) => (plan[`${end}_key`] && plan[`${end}_key`] === row[`${end}_key`]) || (plan[`${end}_name`] && plan[`${end}_name`] === row[`${end}_name`]);
+      const taken = { status: "taken", ride_key: row.ride_key, arrive_at: row.arrive_at };
+      if (row.depart_at && same("from")) taken.depart_at = row.depart_at;
+      const seen = ends.filter(([end]) => same(end));
+      if (seen.length) taken.ride = Object.fromEntries(seen);
+      const done = await saveRide(taken, (r) => sb.from("trips").update(r).eq("id", plan.id).eq("status", "planned").select("id"));
+      if (done.error) return console.warn("Trainsheet: couldn't log the ride", done.error);
+      if (done.data.length) return trips && loadTrips();
+    }
   }
-  const { error } = await sb.from("trips").upsert(row, { onConflict: "user_id,ride_key", ignoreDuplicates: true });
+  const { error } = await saveRide(row, (r) => sb.from("trips").upsert(r, { onConflict: "user_id,ride_key", ignoreDuplicates: true }));
   if (error) return console.warn("Trainsheet: couldn't log the ride", error);
   if (trips) loadTrips();
 }

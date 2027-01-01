@@ -93,6 +93,9 @@ const FLEETS = {
     [1, 48, "nsEmu"], [101, 110, "nsEmu"], [201, 210, "nsTrailer"],
     [301, 314, "highliner"], [1201, 1226, "highliner"],
   ],
+  // Metro-North's BL20GHs (Wikipedia, "Brookville BL20GH"): its own 110-115,
+  // Connecticut's 125-130. The rest of its cars go by the model its feed names.
+  mnr: [[110, 115, "bl20"], [125, 130, "bl20"]],
   // SunRail (Wikipedia, "SunRail", and photos of the cars' numbers): MP32PH-Q
   // 100-110; BiLevel cab cars 2000-2012, coaches 3000-3009. The feed names
   // the locomotive and the cab car.
@@ -155,10 +158,12 @@ const TYPES = {
   alc42e: { name: "ALC-42E Charger locomotive", kind: "diesel" },
   charger: { name: "Siemens Charger locomotive", kind: "diesel" },
   p32: { name: "P32AC-DM dual-mode locomotive", kind: "diesel" },
+  bl20: { name: "BL20GH diesel locomotive", kind: "diesel" },
   f59: { name: "F59PHI locomotive", kind: "diesel" },
   f59ph: { name: "F59PH diesel locomotive", kind: "diesel" },
   de30ac: { name: "DE30AC diesel locomotive", kind: "diesel" },
   dm30ac: { name: "DM30AC dual-mode locomotive", kind: "diesel" },
+  dedm: { name: "DE30AC or DM30AC locomotive", kind: "diesel" },   // the LIRR's, reported without its number
   mp36: { name: "MP36PH diesel locomotive", kind: "diesel" },
   mp40: { name: "MP40PH-3C diesel locomotive", kind: "diesel" },
   mp54ac: { name: "MP54AC diesel locomotive", kind: "diesel" },
@@ -286,6 +291,7 @@ const TYPES = {
   boxcar: { name: "Boxcar (freight and mail)", kind: "freight" },
   // Other
   autorack: { name: "Auto carrier", kind: "autorack" },
+  loco: { name: "Locomotive", kind: "diesel" },             // reported as a locomotive, its model unknown
 };
 
 for (const [key, type] of Object.entries(TYPES)) type.key = key;
@@ -306,8 +312,8 @@ for (const [key, type] of Object.entries(TYPES)) type.key = key;
 //            as typicalFor's cases (built-in keys work too);
 //   FACTS:   { "key", "key@agency", "key@agency/route": fact sheet }, as
 //            data/models.json's entries (model, type, builder, built, fleet,
-//            topSpeedMph, powerHp, seats, lengthFt, about, source); a car of
-//            the built-in "coach" type, or of none known, looks up "coach@agency";
+//            topSpeedMph, powerHp, seats, lengthFt, about, source); a car
+//            of no known type looks up "coach@agency";
 //   LOGOS:   more logos, as in emblems.js.
 // Built-in keys and railroads stay as they are: an entry naming one is skipped.
 const TYPICAL = {}, FACTS = {};
@@ -548,6 +554,7 @@ function typicalFor(t, reported) {
         : set("M7 or M9 electric cars, usually 6 to 12", [reported === "m9" ? "m9" : "m7", 8]);
     }
     case "mnr":
+      if (reported === "bl20") return set("BL20GH locomotive with Shoreliner coaches", ["bl20", 1], ["shoreliner", 2], ["shorelinerCab", 1]);
       // The new SC-42DM Chargers run the Hudson Line to Poughkeepsie; the
       // Danbury and upper Harlem trains still have P32AC-DMs.
       if (/Poughkeepsie/.test(dest) && !/Danbury|Waterbury|Harlem/.test(t.route || "")) {
@@ -818,7 +825,8 @@ export function consistOf(t) {
 // Each type is drawn by its model in carmodels.js, from real dimensions at a
 // shared scale (carart.js). Lengths are over the couplers, in feet.
 
-const art = (key) => MODELS[key] || MODELS.coach;
+const UNKNOWN = { key: "unknown", name: "Car", kind: "coach" };
+const art = (key) => MODELS[key] || MODELS.unknown;
 
 // Markup for the consist strip: one drawing per car, with its number under it
 // when the railroad reported one. uid: the strip's own id, which every id in
@@ -848,7 +856,8 @@ function carsOf(c, color) {
   const mate = (i, j) => j >= 0 && j < n && Number.isInteger(nums[i]) && Math.abs(nums[i] - nums[j]) === 1 && c.cars[j].type?.key === c.cars[i].type?.key;
   const pairOf = (i) => (!Number.isInteger(nums[i]) || !c.cars[i].number ? i % 2 : mate(i, i + 1) && !(mate(i, i - 1) && pairOf(i - 1) === 0) ? 0 : mate(i, i - 1) ? 1 : 2);
   return c.cars.map(({ number, type }, i) => {
-    const t = type || TYPES.coach;
+    // A car whose model isn't known is drawn plain, as no model in particular.
+    const t = type || UNKNOWN;
     const model = art(t.key);
     const L = typeof model.len === "function" ? model.len(c.agency) : model.len;
     const multipleUnit = t.kind === "emu" || t.emu;
@@ -860,7 +869,7 @@ function carsOf(c, color) {
     // then mirrored.
     const flip = model.oneEnd && i > 0 && i === n - 1;
     const ctx = {
-      L, color, agency: c.agency, lead, cabL: flip ? false : cabL, cabR: flip ? false : cabR, mirrored: flip,
+      L, color, agency: c.agency, roadNumber: number, lead, cabL: flip ? false : cabL, cabR: flip ? false : cabR, mirrored: flip,
       // Multiple units share a pantograph between each pair of cars.
       pan: multipleUnit && t.pan && i % 2 === 0,
       pair: pairOf(i), index: i, count: n, route: c.route, ...(c.wires === false ? { wires: false } : {}),
@@ -871,6 +880,10 @@ function carsOf(c, color) {
     return { t, model, L, ctx, flip, number };
   });
 }
+
+// Each car's length over the couplers, front to back, for the map
+// (traincars.js): [{ m: meters, power: a locomotive or power car }].
+export const carLengths = (c) => carsOf(c, "").map(({ L, t }) => ({ m: L * 0.3048, power: LOCOMOTIVE.has(t.kind) }));
 
 // One car's drawing (without its id or reuse), as SVG content in feet.
 function drawCar({ t, model, L, ctx, flip }, { couplers = true } = {}) {
@@ -931,11 +944,9 @@ export function carSvg(c, i, color, width, uid = `tsp${++renderSeq}`) {
 }
 
 // Where to look up car i's fact sheet (data/models.json), most specific
-// first: model@railroad/route, model@railroad, model. The generic "coach"
-// is an Amfleet I except on the Piedmont and on a railroad with its own
-// cars file, whose FACTS may give "coach@<agency>".
+// first: model@railroad/route, model@railroad, model. A car of no known type
+// has none, but for a railroad whose cars file gives "coach@<agency>".
 export function modelIds(c, i) {
-  const key = c.cars[i]?.type?.key || "coach";
-  const k = key === "coach" && !carsFile(c.agency) && !(c.agency === "amtrak" && c.route === "Piedmont") ? "amfleet" : key;
+  const k = c.cars[i]?.type?.key || "coach";
   return [`${k}@${c.agency}/${c.route || ""}`, `${k}@${c.agency}`, k];
 }

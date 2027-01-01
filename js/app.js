@@ -7,8 +7,8 @@ import { NETWORKS, networkColor } from "./networks.js?v=dev";
 import { trainNotices, stationNotices } from "./notices.js?v=dev";
 import { loadDisruptions, aboutLine, loadWorks } from "./disruptions.js?v=dev";
 import { inferDelay } from "./delays.js?v=dev";
-import { estimateRide } from "./rideeta.js?v=dev";
-import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts } from "./consist.js?v=dev";
+import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts, carLengths } from "./consist.js?v=dev";
+import { TrainCars } from "./traincars.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
 import { railroadMark, hasMark, railroadTile } from "./marks.js?v=dev";
 import { t as T, tn as Tn, lang, langPref, locale, dateFormat, translatePage } from "./i18n.js?v=dev";
@@ -37,6 +37,18 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // A title that may break after a slash ("Framingham/Worcester Line"), which
 // browsers otherwise treat as one unbreakable word.
 const escTitle = (s) => esc(s).replace(/\//g, "/<wbr>");
+// A railroad's name wherever it's written, opening the railroad's page. A
+// span, not a button, as many sit inside a row that's a button itself (whose
+// own page links the railroad, for the keyboard); on its own in the text of a
+// page (own: true) it's a button.
+const rrLink = (id, text = AGENCIES[id]?.short || id, { own = false } = {}) => (!AGENCIES[id] ? esc(text)
+  : own ? `<button type="button" class="rr-link" data-railroad="${esc(id)}">${esc(text)}</button>`
+  : `<span class="rr-link" data-railroad="${esc(id)}">${esc(text)}</span>`);
+// A translated sentence naming a railroad at {key}, its name a link.
+const rrText = (id, key, text, vars = {}) => esc(T(text, { ...vars, [key]: "\u0001" }))
+  .replace("\u0001", () => rrLink(id, AGENCIES[id].short || AGENCIES[id].name, { own: true }));
+// The parts of a row's small print, already HTML, the empty ones left out.
+const dots = (...parts) => parts.filter(Boolean).join(" · ");
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -58,6 +70,7 @@ const state = {
   stations: new Map(),   // merged station id -> station
   station: null,         // selected station id
   railroad: null,        // railroad whose page is open
+  pastTrip: null,        // the past trip whose page is open (one of its trains' ids)
   work: null,            // construction whose page is open (its id from loadWorks)
   trackSheet: null,      // { id, step, key, from, riding, confirmed }: the track sheet, open for a train: the step showing ("board": where the rider got on, then "off": where they get off), the stop to get off (or track to), where the rider got on, whether they're riding it, and whether their location already said so
   rideAsks: store.get("tt-ride-asks", []), // rides that ended without the rider's location matching the train: "Were you on it?"
@@ -77,6 +90,8 @@ const state = {
   car: null,
   // A station's page lists departures or arrivals.
   stationView: "dep",
+  stationBoard: null,
+  predictionsAt: null,
   // The open station's notices and (NJ Transit) its departure board's tracks:
   // { id, notices: [...], tracks: Map(train number -> track) }.
   stationExtras: null,
@@ -98,6 +113,7 @@ const state = {
   // Railroad page sections folded to their heading (remembered).
   rrCollapsed: new Set(store.get("tt-rr-collapsed", [])),
   servedOpen: new Set(),  // railroads whose lines are unfolded on station pages
+  worksOpen: null,       // the station whose several pieces of construction are unfolded
   liftsOpen: false,      // a station's working elevators and escalators unfolded
   notices: { id: null, list: [], at: 0 }, // official notices for the selected train
   crowd: null,           // { id, at, data }: the selected NJ Transit train's crowding (relay /njt-crowd)
@@ -113,16 +129,6 @@ const state = {
   relayFeeds: null,      // feeds the relay can serve (null = no relay)
   // The train a rider pressing locate seems to be on: { id, mph, at }.
   rideGuess: null,
-  // Ride location (below): the ride the rider's own location is placing,
-  // { trainId, watchId, fix }, fix being { lat, lon, snappedLat, snappedLon,
-  // alongM, at, accM, speedMps }; and that train's route traced stop to stop,
-  // { trainId, key, path, stopAlong } (stopAlong: meters along path at each
-  // of t.stops, null where a stop couldn't be placed). In memory only.
-  rideMode: null,
-  rideRoute: null,
-  // And how late that ride is by the rider's location (rideeta.js), worked
-  // out with each fix and every half minute: { trainId, at, destIndex, est }.
-  rideEstimate: null,
   // Statuses told apart by shape as well as color, in colors that work
   // with red-green colorblindness (css/design.css).
   colorblind: store.get("tt-colorblind", false),
@@ -472,6 +478,8 @@ function zoomFade(from, base = 1) {
 const shownAt = (f) => !(f.properties.z > map.getZoom() + 0.5);
 // A station or train shown from the zoom before its own, fading in (zoomFade).
 const SHOWN_FROM_Z = [">=", ["zoom"], ["-", ["get", "z"], 1]];
+// Not a train drawn car by car, its plate with it (trainCars).
+const NOT_CARS = ["!", ["get", "cars"]];
 
 const MUTED_LAYERS = /^(transportation|building|landuse|landcover|park|aeroway)$/;
 // The light map's colours, by the basemap's layer (addLayers), and the zoom
@@ -836,27 +844,11 @@ function addLayers() {
       "icon-ignore-placement": true,
       "symbol-sort-key": ["get", "drawOrder"],
     },
-    filter: SHOWN_FROM_Z, // spread out by importance (spreadTrains)
+    filter: ["all", SHOWN_FROM_Z, NOT_CARS], // spread out by importance (spreadTrains)
     paint: { "icon-opacity": zoomFade(TRAIN_FLOOR, ["case", ["get", "stale"], 0.45, 1]) },
   });
-
-  // Ride location: the rider, a white-ringed blue dot on their train's
-  // route, over its arrow. Faded once their last fix is too old to place
-  // the train (rideModeCollection).
-  map.addSource("tt-you", { type: "geojson", data: rideModeCollection() });
-  map.addLayer({
-    id: "tt-you",
-    type: "circle",
-    source: "tt-you",
-    paint: {
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 12, 6],
-      "circle-color": "#1a73e8",
-      "circle-stroke-color": "#fff",
-      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 1.5, 12, 2.5],
-      "circle-opacity": ["case", ["get", "stale"], 0.4, 1],
-      "circle-stroke-opacity": ["case", ["get", "stale"], 0.4, 1],
-    },
-  });
+  // Zoomed in, each train car by car (traincars.js) in place of its arrow.
+  map.addLayer(trainCars.layer("tt-cars"));
 
   // Each train is labeled with its plate once there's room for it. Plates
   // collide with each other instead of piling up, and intercity trains win
@@ -867,7 +859,7 @@ function addLayers() {
     id: "tt-labels",
     type: "symbol",
     source: "trains",
-    filter: ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]], // zoomed further out, trains are unlabeled arrows
+    filter: ["all", NOT_CARS, [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]], // zoomed further out, trains are unlabeled arrows
     layout: {
       "text-field": ["get", "plate"],
       "text-font": ["Noto Sans Bold"],
@@ -1032,10 +1024,11 @@ function featureCollection() {
         id: t.id,
         agency: t.agency,
         color: AGENCIES[t.agency].color,
-        plate: state.labels === "line" ? shortLine(t) : t.number || AGENCIES[t.agency].short,
+        plate: plateText(t),
+        cars: trainCars.own.has(t.id), // drawn car by car instead
         bearing: targetOf(t).bearing ?? 0,
         hasBearing: targetOf(t).bearing != null,
-        stale: Date.now() - t.updated > STALE_MS && !t.estimated,
+        stale: isStale(t),
         drawOrder: rank, // the more important on top
         labelOrder: -rank, // and its plate placed first
         z: zooms.get(t.id) || 0, // shown from (see spreadTrains)
@@ -1048,7 +1041,46 @@ function featureCollection() {
 
 function redraw() {
   setFaded("trains", featureCollection());
+  if (map.getLayer("tt-cars")) map.triggerRepaint();
 }
+
+// Trains at their true length, zoomed in (traincars.js).
+const plateText = (t) => (state.labels === "line" ? shortLine(t) : t.number || AGENCIES[t.agency].short);
+const isStale = (t) => Date.now() - t.updated > STALE_MS && !t.estimated;
+const carsOfTrain = new WeakMap(); // train -> { from: its feed's cars, cars }
+const trainCars = new TrainCars({
+  map,
+  rail: () => state.rail,
+  list: () => [...state.trains.values()].filter(visible),
+  place(t) {
+    const p = targetOf(t), at = state.display.get(t.id) || p;
+    return { lon: at.lon, lat: at.lat, bearing: p.bearing };
+  },
+  cars(t) {
+    const had = carsOfTrain.get(t);
+    if (had && had.from === t.cars) return had.cars;
+    const c = consistOf(t); // null too while a plug-in railroad's cars load: asked again then
+    if (!c) return null;
+    const cars = carLengths(c);
+    carsOfTrain.set(t, { from: t.cars, cars });
+    return cars;
+  },
+  look(t) {
+    const selected = t.id === state.selected, pinned = selected || state.tracked.some((r) => r.id === t.id);
+    return {
+      selected, pinned, color: AGENCIES[t.agency].color, country: AGENCIES[t.agency].country, rank: trainRanks.get(t.id) || 0, faded: isStale(t),
+      plate: state.labels === "none" && !pinned ? null : plateText(t),
+    };
+  },
+  station(lon, lat, t) {
+    for (const [key, p] of state.stopPos) {
+      if (Math.abs(p.lat - lat) < 0.005 && Math.abs(p.lon - lon) < 0.008 && key.startsWith(stopKey(t.agency, "")) && meters(p, { lat, lon }) < 450) return true;
+    }
+    return false;
+  },
+  ink: () => (theme === "dark" ? ["#eceef1", "#16181c"] : ["#1b1d21", "#ffffff"]),
+  changed: () => setTimeout(redraw), // after the frame being drawn
+});
 
 // The track from one point to the next, or a straight line where the track
 // doesn't join them within reason.
@@ -1624,10 +1656,10 @@ function renderWork() {
   const trains = !theirs.some((t) => t.stops?.length) ? "" : `<section class="rr-sec"><h3 class="section-title">${esc(T("Trains through it now"))} <span class="rr-count">${through.length}</span></h3>
     ${through.length ? runningList(a, through) : `<p class="empty">${esc(T("None of its trains are due through it right now."))}</p>`}</section>`;
   const body = String(w.description || "").trim().replace(/\r/g, "");
-  const notice = `<section class="rr-sec"><h3 class="section-title">${esc(T("From {railroad}", { railroad: a.short || a.name }))}</h3>
+  const notice = `<section class="rr-sec"><h3 class="section-title">${rrText(w.agency, "railroad", "From {railroad}")}</h3>
     <div class="work-notice"><p><strong>${esc(w.header)}</strong></p>${body && body !== w.header ? `<p>${esc(body.length > 900 ? `${body.slice(0, 900)}…` : body).replace(/\n+/g, "<br>")}</p>` : ""}
     ${w.url ? `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(T("The railroad’s notice"))} ›</a>` : ""}
-    ${w.posted ? `<p class="work-posted">${esc(T("As posted by {railroad} on {date}", { railroad: a.short || a.name, date: dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(Date.parse(`${w.posted}T12:00:00`)) }))}</p>` : ""}</div></section>`;
+    ${w.posted ? `<p class="work-posted">${rrText(w.agency, "railroad", "As posted by {railroad} on {date}", { date: dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(Date.parse(`${w.posted}T12:00:00`)) })}</p>` : ""}</div></section>`;
   renderParts(el, `work:${w.id}`, [hero, when, trains, notice]);
 }
 
@@ -1652,20 +1684,9 @@ function redrawStations() {
 
 // Where to draw a train: on the nearest track. Falls back to exactly what the
 // feed reported (e.g., trains beyond the rail data).
-// Ride location: the ride whose rider turned on "Use my location" is drawn
-// where they are instead, moved onto its route, while their fix is fresh
-// (rideModeTarget). Only in this browser; everything that places, slides or
-// points a train reads it from here.
 function targetOf(t) {
-  if (state.rideMode?.trainId === t.id) {
-    const you = rideModeTarget(t);
-    if (you) return you;
-  }
-  return feedTargetOf(t);
+  return state.est.get(t.id) || t;
 }
-// Where the feed alone puts it, for whatever compares the train with the
-// rider's location (checkRiding): the rider's own fix would always match.
-const feedTargetOf = (t) => state.est.get(t.id) || t;
 
 // Snapping depends only on the reported position, so cache it per train.
 const snapCache = new Map(); // id -> { lat, lon, result }
@@ -1730,7 +1751,7 @@ function loadRail() {
     resnap();
     if (r === NA_TRACK) {
       naTrackIn = true;
-      if (state.tab === "history") renderAgencies(); // its distances, along the track now
+      if (state.tab === "history") renderAgencies(), state.pastTrip && renderDetail(); // their distances, along the track now
     }
   }, (p, r) => (r === NA_TRACK ? p : arrival(p)), regionOpen); // the fades wait for track abroad only, as before
   trackWatch.first.then(() => (railSettled = true));
@@ -1939,7 +1960,7 @@ function leaveCountry({ away = false } = {}) {
 }
 // A country's page on screen: what a tap on the map, or its back button, leaves.
 const countryPageShown = () => Boolean(ovFocus && openCountry && openCountry !== "*" && !isAway() &&
-  !(state.selected || state.station || state.railroad || state.work) && (!accountsOn() || state.tab === "browse"));
+  !(state.selected || state.station || state.railroad || state.work || state.pastTrip) && (!accountsOn() || state.tab === "browse"));
 map.on("moveend", overviewMoved);
 map.on("movestart", (e) => { if (!e.padding) ovHeld = false; }); // any move but the panel's: the country under the middle is picked again
 map.once("load", overviewMoved); // the opening view
@@ -1977,6 +1998,7 @@ function needTrack(agency) {
 // trains call along, not a faster line with no stations (Leiden to
 // Rotterdam via The Hague, not the HSL). None for one about the fast trains
 // themselves ("Intercity direct", the high-speed line: its "fast").
+const tripPaths = new Map();   // a rider's trips along the track (tripPath)
 const stopLinesOf = new Map(); // agency -> Set of track lines (cleared when the track or stations change)
 function stopLines(d) {
   if (d.fast || !state.rail) return null;
@@ -1992,6 +2014,8 @@ function resnap() {
   disruptionGeo = null;
   workGeo = null;
   stopLinesOf.clear();
+  tripPaths.clear();
+  histMapSoon();
   redrawDisruptions(); // traced along the track, now it's indexed
   redrawWorks();
   snapCache.clear();
@@ -2078,7 +2102,7 @@ function glidePath(t, from, to) {
   return path && path.length < straight * 2.5 + 300 ? path : null;
 }
 
-function animateTo(duration = ANIM_MS) {
+function animateTo() {
   cancelAnimationFrame(anim);
   const targets = new Map();
   for (const t of state.trains.values()) targets.set(t.id, targetOf(t));
@@ -2109,7 +2133,7 @@ function animateTo(duration = ANIM_MS) {
   const start = performance.now();
   let last = 0;
   const step = (now) => {
-    const k = Math.min(1, (now - start) / duration);
+    const k = Math.min(1, (now - start) / ANIM_MS);
     if (now - last >= frameMs || k === 1) {
       last = now;
       const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
@@ -2139,7 +2163,6 @@ function mergeTrains() {
   checkTracked();
   trackPlanned();
   checkRiding();
-  rideModeCheck();
   renderAll();
   if (state.follow && state.selected) {
     const t = state.trains.get(state.selected);
@@ -2150,13 +2173,13 @@ function mergeTrains() {
 // The LIRR's and Metro-North's real trains, car by car (TrainTime's data,
 // through the relay, read every minute), drawn in place of the typical ones.
 let mtaConsists = new Map(); // "lirr:1068" -> { numbers, types }
-const MTA_MODELS = { M7: "m7", M9: "m9", M3: "m3", M3A: "m3", M7A: "m7a", M8: "m8", C3: "c3", SL: "shoreliner", SC: "charger", P32: "p32" };
+const MTA_MODELS = { M7: "m7", M9: "m9", M3: "m3", M3A: "m3", M7A: "m7a", M8: "m8", C3: "c3", SL: "shoreliner", SC: "charger", P32: "p32", BL20: "bl20", DEDM: "dedm" };
 function loadMtaConsists() {
   if (!RELAY || !(agencyShown("lirr") || agencyShown("mnr"))) return;
   fetch(`${RELAY.replace(/\/$/, "")}/mta-consists`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d?.trains) return;
     mtaConsists = new Map(Object.entries(d.trains).map(([k, cars]) => {
-      const types = cars.map(([, type]) => MTA_MODELS[type] || null);
+      const types = cars.map(([, type, loco]) => MTA_MODELS[type] || (loco ? "loco" : null));
       // A Shoreliner set's cab car: the end opposite its locomotive.
       if (types.includes("shoreliner")) {
         if (cars[0][2] && types[types.length - 1] === "shoreliner") types[types.length - 1] = "shorelinerCab";
@@ -2442,7 +2465,7 @@ function tick() {
 }
 setTimeout(tick, 2000);
 // The selected train's panel (its last GPS report, "3 min ago") ages too.
-setInterval(() => !document.hidden && state.selected && renderDetail(), 10000);
+setInterval(() => !document.hidden && (state.selected || state.station) && renderDetail(), 10000);
 
 
 
@@ -2544,10 +2567,10 @@ function setOpenCountry(value) {
   shownCountry = country;
   redraw();
 }
-// A list page's Back (every railroad, a country): the same button in the
-// same place as a detail page's (index.html's #back-btn), in a row a phone's
-// sheet can be dragged by.
-const listBack = (label) => `<div class="page-top"><button type="button" class="back" data-country-back><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(label)}</span></button></div>`;
+// A list page's bar (every railroad, a country): Back, the same button in the
+// same place as a detail page's (index.html's #back-btn), and the page's name
+// once its title has scrolled away.
+const listBar = (label, title) => `<button type="button" class="back" data-country-back><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m14.7 5.3 1.4 1.4L10.8 12l5.3 5.3-1.4 1.4L8 12z"/></svg><span>${esc(label)}</span></button><div class="page-bar" aria-hidden="true"><strong>${esc(title)}</strong></div>`;
 let countryFrom = null; // where a country's page goes back to: "*" (every railroad) or null (home)
 
 // A railroad's region where it says more than its country ("New York", not
@@ -2603,11 +2626,18 @@ function agencyRows() {
 const byName = (x, y) => x.localeCompare(y, lang, { sensitivity: "base" });
 
 function renderAgencies() {
-  const el = $("agencies");
+  histMapSoon();
+  const el = $("agencies"), top = $("list-top");
+  const page = openCountry && state.tab !== "trips" && state.tab !== "history";
+  top.hidden = !page;
+  if (page) {
+    const home = T(accountsOn() ? "Browse" : "Home"), all = T("All railroads");
+    setPane(top, openCountry === "*" ? listBar(home, all) : listBar(countryFrom === "*" ? all : home, countryName(openCountry)));
+    setPane(el, openCountry === "*" ? allRailroadsHtml() : countryPageHtml(openCountry));
+    return syncListBar();
+  }
   if (state.tab === "trips") return setPane(el, myTripsHtml());
   if (state.tab === "history") return setPane(el, historyHtml());
-  if (openCountry && openCountry !== "*") return setPane(el, countryPageHtml(openCountry));
-  if (openCountry) return setPane(el, allRailroadsHtml());
   setPane(el, nearbyHtml() + `<div class="group-title">${T("Railroads")}</div>
     <button type="button" class="home-row" data-all-railroads>
       <span class="home-row-icon" aria-hidden="true">${TRAIN_ICON}</span>
@@ -2623,8 +2653,7 @@ function allRailroadsHtml() {
   const home = ((navigator.language || "").match(/-([a-z]{2})\b/i)?.[1] || "US").toUpperCase();
   const order = [...countries.keys()].sort((x, y) => (y === home) - (x === home) || byName(countryName(x), countryName(y)));
   const anyOff = order.some((c) => countries.get(c).off);
-  return `${listBack(T(accountsOn() ? "Browse" : "Home"))}` +
-    `<div class="group-title country-title">${T("All railroads")}</div>` +
+  return `<div class="group-title country-title page-title">${T("All railroads")}</div>` +
     order.map((c) => {
       const g = countries.get(c);
       const count = g.idle && !g.running ? "" : T("{n} running", { n: g.running });
@@ -2640,7 +2669,7 @@ function allRailroadsHtml() {
 // (from its timetables, data/overview.json), its railroads, and its
 // busiest stations.
 function openCountryPage(country) {
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   if (accountsOn() && state.tab !== "browse") setTab("browse");
   else putPanelAway(false);
   if (openCountry !== country) countryFrom = openCountry === "*" ? "*" : countryFrom && openCountry ? countryFrom : null;
@@ -2665,6 +2694,13 @@ function closeCountryPage() {
   renderAgencies();
   renderRecents();
 }
+// How many trains a list's railroad or line has running: the number in a
+// circle, and nothing for none.
+function runningCount(n) {
+  if (!n) return "";
+  const label = esc(T("{n} running", { n: n.toLocaleString(lang) }));
+  return `<span class="run-count" role="img" aria-label="${label}" title="${label}">${n.toLocaleString(lang)}</span>`;
+}
 function countryPageHtml(country) {
   const ids = railroadsOf(country), mine = new Set(ids), counts = agencyCounts();
   const running = countryRunning(country), est = ov?.runningNow(country);
@@ -2680,13 +2716,13 @@ function countryPageHtml(country) {
     const src = SOURCES.find((x) => x.agencies.includes(id)), avail = src ? sourceAvailability(src) : { ok: false };
     if (!avail.ok) return T("Not connected");
     if (state.sourceStatus[src.id]?.status === "loading") return T("Loading");
-    return running == null ? "" : T("{n} running", { n: (counts[id] || 0).toLocaleString(lang) });
+    return "";
   };
   const rows = ids.sort((x, y) => (counts[y] || 0) - (counts[x] || 0) || byName(AGENCIES[x].name, AGENCIES[y].name)).map((id) => {
     const a = AGENCIES[id], region = regionOf(a);
     return `<li><button type="button" class="rr-line" data-railroad="${id}" aria-label="${esc(T("{name}: its lines and fleet", { name: a.name }))}">
       <span class="served-name"><span class="country-swatch" style="background:${a.color}"></span><span>${esc(a.name)}${region ? ` <span class="rgn">${esc(region)}</span>` : ""}</span></span>
-      <span class="sub">${esc(status(id))} ›</span></button></li>`;
+      <span class="sub">${esc(status(id)) || (running == null ? "" : runningCount(counts[id]))}›</span></button></li>`;
   }).join("");
   // Busiest by the trains its railroads run there on a weekday, added up. (A
   // station's rank is for the map's labels: how busy it is for its own
@@ -2711,9 +2747,7 @@ function countryPageHtml(country) {
       </svg>
       <div class="hours"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>`;
   }
-  const back = countryFrom === "*" ? T("All railroads") : T(accountsOn() ? "Browse" : "Home");
-  return `${listBack(back)}
-    <div class="country-page">${hero}${tiles}
+  return `<div class="country-page">${hero}${tiles}
       ${rrSection("country-railroads", T("Railroads"), ids.length, `<ul class="rr-lines">${rows}</ul>`)}
       ${busiest ? rrSection("country-stations", T("Busiest stations"), null, `<ul class="rr-lines">${busiest}</ul>`) : ""}
       ${chart ? rrSection("country-day", T("Trains through the day"), null, chart) : ""}
@@ -2815,10 +2849,10 @@ function putPanelAway(away = true, { boot = false } = {}) {
   }
   if (panelAway === away) return;
   panelAway = away;
+  histMapSoon();
   document.body.classList.toggle("panel-away", away);
   $("panel").inert = away;
   if (away) toggleMenu(false);
-  ov?.update({}); // keep the pins clear of the floating search button
   syncLivePanel();
   syncMapPadding(!boot);
 }
@@ -2842,11 +2876,11 @@ function setTab(tab) {
   if (!["trips", "browse", "history"].includes(tab)) return;
   const again = state.tab === tab;
   if (again && !isAway()) {
-    if (state.selected || state.station || state.railroad || state.work) goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
     return putPanelAway(true);
   }
   putPanelAway(false);
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   state.tab = tab;
   $("view-list").dataset.tab = tab;
   for (const b of $("tabbar").querySelectorAll("[data-tab]")) {
@@ -2932,7 +2966,7 @@ function nextTripCard(legs) {
   const status = live ? statusSpan(live, "status") : usual ? `<span class="nt-usual ${lateText(usual.median).cls}">${esc(lateText(usual.median).cls === "good" ? T("Usually on time") : T("Usually {late}", { late: lateText(usual.median).text.toLowerCase() }))}</span>` : "";
   const train = legs.length > 1
     ? `${legs.map((l) => { const la = AGENCIES[l.agency] || a; return plate(l.number || la.short, la.color, "xs"); }).join('<span class="tk-then" aria-hidden="true">›</span>')}<span>${esc(T("{n} trains", { n: legs.length }))}</span>`
-    : `${plate(r.number || a.short, a.color, "xs")}<span>${esc(r.route || a.name)}</span>`;
+    : `${plate(r.number || a.short, a.color, "xs")}<span>${r.route ? esc(r.route) : rrLink(r.agency, a.name)}</span>`;
   return `<div class="trip-card">
     <div class="tk-top"><span class="tk-train">${train}</span>${status}</div>
     <div class="tk-label">${esc(label)}</div>
@@ -2974,7 +3008,7 @@ const changesOf = (legs) => legs.slice(1).map((r, i) => {
   return { place: legs[i].to_name || r.from_name || "", wait: wait >= 0 && wait < 86400000 ? wait : null };
 });
 const changeText = (c) => (c.wait != null ? T("Change at {place} · {wait}", { place: c.place, wait: fmtSpan(c.wait) }) : T("Change at {place}", { place: c.place }));
-const tripName = (legs) => legs.map((l) => l.route || AGENCIES[l.agency]?.name || l.agency).join(" → ");
+const tripNameHtml = (legs) => legs.map((l) => (l.route ? esc(l.route) : rrLink(l.agency, AGENCIES[l.agency]?.name || l.agency))).join(" → ");
 // The trains, one under the other, and each change between them: on the
 // next trip's card, and History's.
 function journeyLegs(legs, cur = null) {
@@ -2984,7 +3018,7 @@ function journeyLegs(legs, cur = null) {
     const times = [tripTime(l.depart_at, l.from_key, l.agency), tripTime(l.arrive_at, l.to_key, l.agency)].filter(Boolean).join(" – ");
     return (i ? `<li class="jl-change">${esc(changeText(changes[i - 1]))}</li>` : "") +
       `<li class="jl-leg${l === cur ? " now" : ""}" style="--c:${la.color}">${plate(l.number || la.short, la.color, "xs")}
-        <span class="jl-text"><span class="title">${esc(l.route || la.name)}</span><span class="sub">${esc([[l.from_name, l.to_name].filter(Boolean).join(" → "), times].filter(Boolean).join(" · "))}</span></span></li>`;
+        <span class="jl-text"><span class="title">${l.route ? esc(l.route) : rrLink(l.agency, la.name)}</span><span class="sub">${esc([[l.from_name, l.to_name].filter(Boolean).join(" → "), times].filter(Boolean).join(" · "))}</span></span></li>`;
   }).join("")}</ol>`;
 }
 // Time on each train, and waiting between them, end to end.
@@ -3010,23 +3044,10 @@ function journeyRow(legs) {
   const sub = [[r.from_name, last.to_name].filter(Boolean).join(" → "), Tn(legs.length - 1, "1 change", "{n} changes"), tripTime(r.depart_at, r.from_key, r.agency)].filter(Boolean).join(" · ");
   return `<button type="button" class="home-row trip-row journey-row" data-trip="${esc(r.id)}">
       <span class="tr-date"><span>${esc(month)}</span><strong>${day}</strong></span>
-      <span class="home-row-text"><span class="title">${esc(tripName(legs))}</span><span class="sub">${esc(sub)}</span>${journeyBar(legs)}</span>
+      <span class="home-row-text"><span class="title">${tripNameHtml(legs)}</span><span class="sub">${esc(sub)}</span>${journeyBar(legs)}</span>
       <span class="tr-bell" title="${T("Tracked on the day")}">${BELL_ICON}</span>
     </button>`;
 }
-// History: a trip with connections as a card of its own, each train on a
-// line in its railroad's color, the change between them marked, and the bar.
-function journeyCard(legs) {
-  const r = legs[0], last = legs[legs.length - 1];
-  const took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
-  const meta = [Tn(legs.length, "1 train", "{n} trains"), took > 0 && took < 4 * 86400000 ? fmtSpan(took) : ""].filter(Boolean).join(" · ");
-  return `<button type="button" class="journey-card" data-trip="${esc(r.id)}">
-      <span class="jc-head"><strong>${esc([r.from_name, last.to_name].filter(Boolean).join(" → ") || tripName(legs))}</strong><span>${esc([tripDate(r.service_date), meta].join(" · "))}</span></span>
-      ${journeyLegs(legs)}
-      ${journeyBar(legs)}
-    </button>`;
-}
-
 // A planned trip that has gone by: did the rider take it?
 const confirmRow = (legs) => {
   const r = legs[0], last = legs[legs.length - 1];
@@ -3034,7 +3055,7 @@ const confirmRow = (legs) => {
   const leg = [r.from_name, last.to_name].filter(Boolean).join(" → ");
   return `<div class="home-row trip-row confirm-row">
     <button type="button" class="confirm-open" data-trip="${esc(r.id)}">${plate(r.number || a.short, a.color, "xs")}
-      <span class="home-row-text"><span class="title">${esc(tripName(legs))}</span><span class="sub">${esc([leg, tripDate(r.service_date)].filter(Boolean).join(" · "))}</span></span></button>
+      <span class="home-row-text"><span class="title">${tripNameHtml(legs)}</span><span class="sub">${esc([leg, tripDate(r.service_date)].filter(Boolean).join(" · "))}</span></span></button>
     <button type="button" class="btn small" data-trip-taken="${esc(r.id)}">${T("I took it")}</button>
   </div>`;
 };
@@ -3062,102 +3083,472 @@ function myTripsHtml() {
 }
 
 // ---------- History ----------
-// Trips taken: how many, how many stations, how long on board and how far
-// (along the track where Trainsheet has it), the train ridden most (its
-// usual cars, drawn), the top railroad and station, and every trip by month.
+// Trips taken: how many, how far (along the track where Trainsheet has it),
+// how long on board, the time lost to delays where it's known, the line
+// ridden most, the top railroad and station, and every trip, sorted and
+// searched. The rides are on the map while it's open, and each trip has a
+// page of its own, a train's page as that day was.
 
 const tripPlace = (key, name, agency) => (key && state.stopPos.get(key)) || (name && state.stopByName.get(`${agency}:${norm(name)}`)) || null;
-const tripMetersCache = new Map();
-function tripMeters(r) {
+// A ride's way along the track, and its length: { coords, m }, null where a
+// station isn't known. A straight line until the track is in. Kept in
+// tripPaths, cleared when the track grows.
+function tripPath(r) {
   const a = tripPlace(r.from_key, r.from_name, r.agency), b = tripPlace(r.to_key, r.to_name, r.agency);
-  if (!a || !b) return 0;
+  if (!a || !b) return null;
+  if (!needTrack(r.agency) || !state.rail) return { coords: [[a.lon, a.lat], [b.lon, b.lat]], m: meters(a, b) };
   const key = `${r.agency}|${a.lat},${a.lon}|${b.lat},${b.lon}`;
-  if (tripMetersCache.has(key)) return tripMetersCache.get(key);
-  if (!state.rail || !needTrack(r.agency)) return meters(a, b);
+  if (tripPaths.has(key)) return tripPaths.get(key);
   const coords = traceLeg(a, b, r.agency);
   let m = 0;
   for (let i = 1; i < coords.length; i++) m += meters({ lon: coords[i - 1][0], lat: coords[i - 1][1] }, { lon: coords[i][0], lat: coords[i][1] });
-  tripMetersCache.set(key, m);
-  return m;
+  const path = { coords, m };
+  tripPaths.set(key, path);
+  return path;
 }
-// A train's cars as their models: "ACS-64 + Amfleet I".
-function modelsLine(c) {
-  const names = [...new Set(c.cars.map((x) => x.type?.name).filter(Boolean))];
-  return names.length > 3 ? `${names.slice(0, 2).join(" + ")} ${T("+ {n} more", { n: names.length - 2 })}` : names.join(" + ");
-}
+const tripMeters = (r) => tripPath(r)?.m || 0;
 const stationOfTrip = (key, name, agency) => (key && state.stationOfKey?.get(key)) || (name ? `${agency}:${fold(name)}` : null);
 const stationLabel = (id) => state.stations.get(id)?.name || null;
 
+const hist = { open: new Set(), sort: "date", dir: 1, detail: false, search: false, q: "" };
+const HIST_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10.5 17a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13Zm5-1.5L20 20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>';
+const histRr = (id) => AGENCIES[id] || { short: id, name: id, color: "#888888" };
+// "New York Penn Station" is "New York Penn"; "Penn Station" keeps its name.
+const histName = (s) => String(s || "").replace(/^(\S+ .*\S) Station$/, "$1");
+const histCode = (key) => {
+  const s = key && state.stations.get(state.stationOfKey?.get(key));
+  return s?.members.find((m) => m.key === key)?.code || "";
+};
+const histMs = (r) => { const ms = Date.parse(r.arrive_at) - Date.parse(r.depart_at); return ms > 0 && ms < 4 * 86400000 ? ms : 0; };
+// How late a ride left ("from") or got in ("to"), in minutes: for the rides
+// tracked on trains whose railroad says when they were due (js/account.js,
+// logRide). Null for the rest.
+function rideLate(r, end) {
+  const min = Math.round((Date.parse(end === "from" ? r.depart_at : r.arrive_at) - Date.parse(r.ride?.[end]?.due)) / 60000);
+  return Number.isFinite(min) ? min : null;
+}
+const histLate = (legs) => rideLate(legs[legs.length - 1], "to"); // a trip's: how late it got to where it was going
+const histTrain = (r) => ({ id: `past:${r.id}`, agency: r.agency, route: r.route || undefined, number: r.number || undefined });
+function histLong(ms) {
+  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d}${T("d")} ${h}${T("h")}` : h ? `${h}${T("h")} ${m % 60}m` : `${m}m`;
+}
+const histDist = (m) => { const km = state.units === "km"; return `${Math.round(m / (km ? 1000 : 1609.344)).toLocaleString(locale)} ${km ? "km" : "mi"}`; };
+const histRank = (keys) => { const m = new Map(); for (const k of keys) if (k) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1]); };
+function histTitle(legs) {
+  const from = histName(legs[0].from_name), to = histName(legs[legs.length - 1].to_name);
+  return from && to ? T("{from} to {to}", { from, to }) : from || to || [legs[0].route || histRr(legs[0].agency).name, legs[0].number].filter(Boolean).join(" ");
+}
+// A trip's own days and times are its stations', wherever the rider is now.
+const histTz = (r, end) => stopTzOf(r[`${end}_key`]) || AGENCIES[r.agency]?.tz;
+function histClock(ms, tz) {
+  if (!Number.isFinite(ms)) return "";
+  try { return dateFormat({ ...clockOptions(), timeZone: tz || undefined }).format(ms); } catch { return dateFormat(clockOptions()).format(ms); }
+}
+const histDay = (iso, opts = { month: "short", day: "numeric", year: "numeric" }) => dateFormat({ ...opts, timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`));
+
+// Lines by rides, then by miles where they tie: [{ r: a ride on it, n, m }].
+function histLines(list) {
+  const by = new Map();
+  for (const r of list) {
+    if (!r.route) continue;
+    const k = `${r.agency}|${r.route}`, e = by.get(k) || { r, n: 0, m: 0 };
+    e.n++;
+    e.m += tripMeters(r);
+    by.set(k, e);
+  }
+  return [...by.values()].sort((x, y) => y.n - x.n || y.m - x.m);
+}
+function histStats(list) {
+  const trips = journeysOf(list);
+  const stops = list.flatMap((r) => [[stationOfTrip(r.from_key, r.from_name, r.agency), r.from_name], [stationOfTrip(r.to_key, r.to_name, r.agency), r.to_name]]);
+  const known = trips.filter((j) => histLate(j) != null), late = known.filter((j) => histLate(j) >= LATE_MIN);
+  const length = (j) => j.reduce((m, r) => m + tripMeters(r), 0);
+  return {
+    trips, list, known, late,
+    lost: late.reduce((m, j) => m + histLate(j), 0),
+    meters: list.reduce((m, r) => m + tripMeters(r), 0),
+    byLength: trips.map((j) => [j, length(j)]).filter(([, m]) => m).sort((x, y) => y[1] - x[1]),
+    time: list.reduce((m, r) => m + histMs(r), 0),
+    timed: trips.filter((j) => j.some(histMs)).length,
+    visits: histRank(stops.map(([id]) => id)),
+    railroads: histRank(list.map((r) => r.agency)),
+    lines: histLines(list),
+    stationName: (id) => histName(stationLabel(id) || stops.find(([x]) => x === id)?.[1]),
+  };
+}
+const histMore = (id, label) => `<button type="button" class="hist-more" data-hist-open="${id}" aria-expanded="${hist.open.has(id)}"><span>${esc(label)}</span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+const histFact = (label, value) => `<div class="hist-fact"><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+const histItem = (label, value, sub) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}<small>${esc(sub)}</small></dd></div>`;
+const histBars = (rows) => { const max = Math.max(...rows.map((r) => r[1]), 1); return `<ul class="hist-bars">${rows.map(([name, n, text]) => `<li><span>${esc(name)}</span><span>${esc(text ?? n)}</span><i style="width:${((n / max) * 100).toFixed(1)}%"></i></li>`).join("")}</ul>`; };
+
+function histPassCard(s, since) {
+  const who = account?.user?.user_metadata?.full_name || "";
+  const months = Array(12).fill(0);
+  for (const j of s.trips) months[Number(j[0].service_date.slice(5, 7)) - 1]++;
+  const top = Math.max(...months, 1), longest = s.byLength[0], shortest = s.byLength[s.byLength.length - 1];
+  const facts = [longest && histItem(T("Longest trip"), histTitle(longest[0]), histDist(longest[1])),
+    s.byLength.length > 1 && histItem(T("Shortest trip"), histTitle(shortest[0]), histDist(shortest[1])),
+    s.byLength.length > 1 && histItem(T("Average trip"), histDist(s.meters / s.byLength.length), s.timed ? histLong(s.time / s.timed) : "")].filter(Boolean);
+  const more = hist.open.has("trips") ? `<div class="hist-extra">
+      ${facts.length ? `<dl class="hist-list">${facts.join("")}</dl>` : ""}
+      <h4>${T("Trips by month")}</h4>
+      <div class="hist-months">${months.map((n, i) => `<span title="${esc(Tn(n, "1 trip", "{n} trips"))}"><b>${n || ""}</b><i style="height:${Math.round((n / top) * 44)}px"></i>${esc(dateFormat({ month: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2026, i, 15))))}</span>`).join("")}</div>
+      <h4>${T("Trains by railroad")}</h4>${histBars(s.railroads.map(([id, n]) => [histRr(id).name, n]))}
+    </div>` : "";
+  return `<section class="hist-card hist-pass">
+    <h2>${esc(state.historyYear ? T("{year} rail pass", { year: state.historyYear }) : T("All-time rail pass"))}</h2>
+    <p class="hist-who">${esc([who, since].filter(Boolean).join(" · "))}</p>
+    <dl class="hist-facts">${histFact(T("Trips"), s.trips.length.toLocaleString(locale))}${histFact(T("Distance"), s.meters ? histDist(s.meters) : "—")}</dl>
+    <dl class="hist-facts three">${histFact(T("Time on board"), s.time ? histLong(s.time) : "—")}${histFact(T("Stations"), s.visits.length)}${histFact(T("Railroads"), s.railroads.length)}</dl>
+    <div class="hist-tear" aria-hidden="true"></div>
+    ${histMore("trips", T("All trip stats"))}${more}
+  </section>`;
+}
+// Only of the trips whose lateness is known: no card without any.
+function histDelayCard(s) {
+  const n = s.known.length, onTime = n - s.late.length;
+  if (!n) return "";
+  if (!s.lost) return `<section class="hist-card hist-ontime"><div class="hist-huge">${n}</div><p class="hist-big">${esc(Tn(n, "tracked trip, on time", "tracked trips, all on time"))}</p></section>`;
+  const hours = s.lost >= 60, num = hours ? Math.round(s.lost / 60) : s.lost;
+  const more = hist.open.has("delays") ? `<div class="hist-extra">
+      <dl class="hist-list">${histItem(T("On time"), `${Math.round((onTime / n) * 100)}%`, T("{k} of {n} tracked trips", { k: onTime, n }))}</dl>
+      <h4>${T("Longest delays")}</h4>${histBars([...s.late].sort((x, y) => histLate(y) - histLate(x)).slice(0, 5).map((j) => [histTitle(j), histLate(j), fmtSpan(histLate(j) * 60000)]))}
+    </div>` : "";
+  return `<section class="hist-card hist-late">
+    <div class="hist-huge">${num}</div>
+    <p class="hist-big">${esc(hours ? Tn(num, "hour lost to delays", "hours lost to delays") : Tn(num, "minute lost to delays", "minutes lost to delays"))}</p>
+    <p class="hist-sub">${esc(T("Late trains averaged {n} min late", { n: Math.round(s.lost / s.late.length) }))}</p>
+    ${histMore("delays", T("All delay stats"))}${more}
+  </section>`;
+}
+function histLineCard(s) {
+  const top = s.lines[0];
+  if (!top) return "";
+  const { r, n } = top, c = consistOf(histTrain(r)); // drawn with the line's usual train
+  const more = hist.open.has("lines") ? `<div class="hist-extra">${histBars(s.lines.slice(0, 20).map((l) => [l.r.route, l.n]))}</div>` : "";
+  return `<section class="hist-card hist-line">
+    <p class="hist-big">${T("Most ridden line")}</p>
+    <div class="hist-name-big">${esc(r.route)}</div>
+    <p class="hist-sub">${esc([histRr(r.agency).name, Tn(n, "1 ride", "{n} rides")].join(" · "))}</p>
+    ${c?.cars?.length ? `<div class="hm-cars">${consistHtml(c, histRr(r.agency).color, "histline")}</div>` : ""}
+    ${s.lines.length > 1 ? histMore("lines", T("All lines")) + more : ""}
+  </section>`;
+}
+function histTops(s) {
+  const [rr, rn] = s.railroads[0], [st, sn] = s.visits[0] || [];
+  return `<div class="hist-pair">
+    <button type="button" class="hist-card hist-mini" data-railroad="${esc(rr)}"><span>${T("Top railroad")}</span><strong>${esc(histRr(rr).name)}</strong><span>${esc(Tn(rn, "1 train", "{n} trains"))}</span></button>
+    ${st ? `<button type="button" class="hist-card hist-mini"${state.stations.has(st) ? ` data-station="${esc(st)}"` : " disabled"}><span>${T("Top station")}</span><strong>${esc(s.stationName(st))}</strong><span>${esc(Tn(sn, "1 visit", "{n} visits"))}</span></button>` : ""}
+  </div>`;
+}
+
+const HIST_SORTS = { date: "Date", from: "From", to: "To", railroad: "Railroad", train: "Train" };
+const histValue = {
+  date: (j) => j[0].service_date.slice(0, 4),
+  from: (j) => histName(j[0].from_name) || "—",
+  to: (j) => histName(j[j.length - 1].to_name) || "—",
+  railroad: (j) => histRr(j[0].agency).name,
+  train: (j) => j[0].route || histRr(j[0].agency).name,
+};
+function histRow(legs) {
+  const r = legs[0], last = legs[legs.length - 1], a = histRr(r.agency);
+  const codes = [r.from_key, ...legs.map((l) => l.to_key)].map(histCode), coded = codes.every(Boolean);
+  const line = legs.length > 1 ? Tn(legs.length, "1 train", "{n} trains") : `${a.short || a.name} ${r.number || ""}`.trim();
+  let detail = "";
+  if (hist.detail) {
+    const dep = Date.parse(r.depart_at), arr = Date.parse(last.arrive_at), late = histLate(legs);
+    const when = [[histClock(dep, histTz(r, "from")), histClock(arr, histTz(last, "to"))].filter(Boolean).join(" – "), arr > dep ? fmtSpan(arr - dep) : ""].filter(Boolean).map(esc);
+    if (late != null) when.push(`<b class="${late >= LATE_MIN ? "late" : "ok"}">${esc(lateText(late).text)}</b>`);
+    const notes = [...new Set(legs.map((l) => l.notes).filter(Boolean))].join(" · ");
+    const trains = coded ? legs.map((l) => [l.route, legs.length > 1 ? l.number : ""].filter(Boolean).join(" ")).filter(Boolean).join(" → ") : "";
+    detail = `<span class="hist-detail">${when.length ? `<span>${when.join(" · ")}</span>` : ""}${trains ? `<span>${esc(trains)}</span>` : ""}${notes ? `<span class="hist-note">${esc(notes)}</span>` : ""}</span>`;
+  }
+  return `<button type="button" class="hist-row" data-past-trip="${esc(r.id)}">
+    <span class="hist-logo">${railroadTile(r.agency, a.color, a.short)}</span>
+    <span class="hist-text"><span class="hist-meta"><span class="hist-num">${esc(line)}</span><span class="hist-codes">${esc(coded ? codes.join(" → ") : r.route || "")}</span><time>${esc(histDay(r.service_date))}</time></span>
+      <span class="hist-name">${esc(histTitle(legs))}</span>${detail}</span>
+  </button>`;
+}
+function histListHtml(trips) {
+  const words = fold(hist.q).split(/\s+/).filter(Boolean);
+  const hay = (j) => fold(j.flatMap((r) => [r.from_name, r.to_name, r.route, r.number, histRr(r.agency).name, histCode(r.from_key), histCode(r.to_key), r.notes, r.service_date]).filter(Boolean).join(" "));
+  const shown = trips.filter((j) => { const h = words.length && hay(j); return words.every((w) => h.includes(w)); });
+  if (!shown.length) return `<p class="hist-none">${esc(T("No past trips match “{q}”.", { q: hist.q }))}</p>`;
+  const of = histValue[hist.sort], groups = new Map(), date = hist.sort === "date";
+  for (const j of shown.sort((x, y) => legsAt(y).localeCompare(legsAt(x)))) groups.set(of(j), [...(groups.get(of(j)) || []), j]);
+  const order = [...groups].sort((x, y) => (date ? y[0].localeCompare(x[0]) : byName(x[0], y[0])) * hist.dir);
+  return order.map(([name, js]) => `<div class="hist-group"><h3>${esc(name)}</h3><span>${esc(Tn(js.length, "1 trip", "{n} trips"))}</span></div>
+    ${(date && hist.dir < 0 ? js.slice().reverse() : js).map(histRow).join("")}`).join("");
+}
+const histYearList = () => (account?.taken?.() || []).filter((r) => !state.historyYear || r.service_date.startsWith(state.historyYear));
+
+const histAsked = new Set(); // railroads whose stations were asked for (abroad)
 function historyHtml() {
   if (!signedInHere()) return pageHead(T("History")) + signedOutHtml("history");
   const all = account?.taken?.();
   if (!all) return pageHead(T("History")) + `<div class="trip-card"><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>`;
   const years = [...new Set(all.map((r) => r.service_date.slice(0, 4)))].sort().reverse();
   if (state.historyYear && !years.includes(state.historyYear)) state.historyYear = "";
-  const yearPick = years.length > 1 ? `<label class="filter${state.historyYear ? " on" : ""}"><span>${esc(state.historyYear || T("All time"))}</span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M7 9.5 12 14.5 17 9.5Z"/></svg>
-      <select data-history-year aria-label="${esc(T("Year"))}"><option value="">${esc(T("All time"))}</option>${years.map((y) => `<option value="${y}"${y === state.historyYear ? " selected" : ""}>${y}</option>`).join("")}</select></label>` : "";
-  const head = pageHead(T("History"), yearPick);
-  const list = all.filter((r) => !state.historyYear || r.service_date.startsWith(state.historyYear))
-    .sort((x, y) => (y.service_date + (y.depart_at || "")).localeCompare(x.service_date + (x.depart_at || "")));
-  if (!list.length) {
-    return head + `<div class="trips-empty"><p>${T("No trips yet. Trains you track to your stop while riding are added here when you arrive, and trips you planned once you say you took them.")}</p></div>`;
+  const list = histYearList(), head = pageHead(T("History"));
+  if (!list.length) return head + `<div class="trips-empty"><p>${T("No trips yet. Trains you track to your stop while riding are added here when you arrive, and trips you planned once you say you took them.")}</p></div>`;
+  for (const { agency } of all) {
+    if (histAsked.has(agency)) continue;
+    histAsked.add(agency);
+    needData(agency)?.then(() => { if (state.tab === "history") renderAgencies(); });
   }
-  // The numbers: trips counted whole (one with connections is one trip),
-  // the rest by train.
-  const journeys = journeysOf(list);
-  const stations = new Set(list.flatMap((r) => [stationOfTrip(r.from_key, r.from_name, r.agency), stationOfTrip(r.to_key, r.to_name, r.agency)]).filter(Boolean));
-  let onBoard = 0;
-  for (const r of list) {
-    const ms = Date.parse(r.arrive_at) - Date.parse(r.depart_at);
-    if (ms > 0 && ms < 4 * 86400000) onBoard += ms;
-  }
-  const dist = list.reduce((m, r) => m + tripMeters(r), 0);
-  const mins = Math.round(onBoard / 60000), hours = Math.floor(mins / 60);
-  const time = hours ? `${hours.toLocaleString(locale)}<small>${T("h")}</small> ${mins % 60}<small>${T("min")}</small>` : `${mins}<small>${T("min")}</small>`;
-  const km = state.units === "km", d = dist / (km ? 1000 : 1609.344);
-  const stats = `<div class="rr-stats hist-stats">
-    ${statTile(journeys.length.toLocaleString(locale), esc(Tn(journeys.length, "trip taken", "trips taken")))}
-    ${statTile(stations.size.toLocaleString(locale), esc(Tn(stations.size, "station", "stations")))}
-    ${statTile(time, esc(T("on board")))}
-    ${statTile(`${Math.round(d).toLocaleString(locale)}<small>${km ? "km" : "mi"}</small>`, esc(T(km ? "kilometers ridden" : "miles ridden")))}
-  </div>`;
-  // The train ridden most: the usual cars of each trip's train, counted.
-  const consists = new Map();
-  for (const r of list) {
-    const c = consistOf({ id: `hist:${r.id}`, agency: r.agency, route: r.route || undefined, number: r.number || undefined });
-    if (!c?.cars?.length) continue;
-    const sig = `${r.agency}|${c.cars.map((x) => x.type?.name || "").join(",")}`;
-    const e = consists.get(sig) || { n: 0, c, agency: r.agency };
-    e.n++;
-    consists.set(sig, e);
-  }
-  const most = [...consists.values()].sort((x, y) => y.n - x.n)[0];
-  const mostHtml = most ? `<div class="hist-most">
-      <div class="hm-label">${T("Ridden most")}</div>
-      <div class="hm-cars">${consistHtml(most.c, AGENCIES[most.agency]?.color, "histmost")}</div>
-      <div class="hm-name">${esc(modelsLine(most.c))}</div>
-      <div class="hm-sub">${esc(`${AGENCIES[most.agency]?.short || most.agency} · ${list.length > journeys.length ? T("{k} of your {n} trains", { k: most.n, n: list.length }) : T("{k} of your {n} trips", { k: most.n, n: list.length })}`)}</div>
-    </div>` : "";
-  // The top railroad and station.
-  const tally = (keys) => { const m = new Map(); for (const k of keys) if (k) m.set(k, (m.get(k) || 0) + 1); return [...m].sort((x, y) => y[1] - x[1])[0]; };
-  const topRr = tally(list.map((r) => r.agency));
-  const topSt = tally(list.flatMap((r) => [stationOfTrip(r.from_key, r.from_name, r.agency), stationOfTrip(r.to_key, r.to_name, r.agency)]));
-  const topName = topSt && (stationLabel(topSt[0]) || list.flatMap((r) => [[stationOfTrip(r.from_key, r.from_name, r.agency), r.from_name], [stationOfTrip(r.to_key, r.to_name, r.agency), r.to_name]]).find(([id]) => id === topSt[0])?.[1]);
-  const tops = `<div class="group-title">${T("Favorites")}</div>
-    ${topRr ? `<button type="button" class="home-row" data-railroad="${esc(topRr[0])}"><span class="home-row-text"><span class="title">${esc(AGENCIES[topRr[0]]?.name || topRr[0])}</span><span class="sub">${esc(T("Top railroad · {n}", { n: Tn(topRr[1], "1 trip", "{n} trips") }))}</span></span><span class="count">›</span></button>` : ""}
-    ${topName ? `<button type="button" class="home-row"${state.stations.has(topSt[0]) ? ` data-station="${esc(topSt[0])}"` : ""}><span class="home-row-text"><span class="title">${esc(topName)}</span><span class="sub">${esc(T("Top station · {n}", { n: Tn(topSt[1], "1 visit", "{n} visits") }))}</span></span><span class="count">›</span></button>` : ""}`;
-  // Every trip, by month.
-  let month = "", rows = "";
-  const thisYear = String(new Date().getFullYear());
-  for (const legs of journeys.sort((x, y) => legsAt(y).localeCompare(legsAt(x)))) {
-    const m = legs[0].service_date.slice(0, 7);
-    if (m !== month) {
-      month = m;
-      rows += `<div class="group-title">${esc(dateFormat({ month: "long", year: m.startsWith(thisYear) ? undefined : "numeric", timeZone: "UTC" }).format(new Date(`${m}-15T12:00:00Z`)))}</div>`;
+  const s = histStats(list), first = list.reduce((d, r) => (r.service_date < d ? r.service_date : d), "9999");
+  const since = state.historyYear ? "" : T("riding since {month}", { month: histDay(first, { month: "long", year: "numeric" }) });
+  const chips = Object.entries(HIST_SORTS).map(([k, label]) => `<button type="button" class="hist-chip" data-hist-sort="${k}" aria-pressed="${hist.sort === k}">${T(label)}${hist.sort === k ? `<span aria-hidden="true">${hist.dir > 0 ? "↓" : "↑"}</span>` : ""}</button>`).join("");
+  return `<div class="hist">${head}
+    ${years.length > 1 ? `<div class="hist-years" role="group" aria-label="${T("Year")}">${["", ...years].map((y) => `<button type="button" class="hist-chip" data-hist-year="${y}" aria-pressed="${state.historyYear === y}">${y || T("All time")}</button>`).join("")}</div>` : ""}
+    ${histPassCard(s, since)}${histDelayCard(s)}${histLineCard(s)}${histTops(s)}
+    <div class="hist-past"><h2>${T("Past trips")}</h2><div class="hist-view" role="group" aria-label="${T("List")}">
+      ${[[false, T("Compact"), "M5 9h14M5 15h14"], [true, T("Detailed"), "M5 6.5h14M5 12h14M5 17.5h14"]].map(([d, label, path]) => `<button type="button" data-hist-detail="${d ? 1 : 0}" aria-pressed="${hist.detail === d}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`).join("")}</div></div>
+    <div class="hist-tools"><button type="button" class="hist-find" data-hist-search aria-pressed="${hist.search}" aria-label="${T("Search past trips")}" title="${T("Search past trips")}">${HIST_SEARCH}</button><div class="hist-sorts" role="group" aria-label="${T("Sort by")}">${chips}</div></div>
+    ${hist.search ? `<input type="search" class="hist-input" id="hist-q" placeholder="${T("Station, train, railroad or note")}" aria-label="${T("Search past trips")}" value="${esc(hist.q)}" autocomplete="off" spellcheck="false">` : ""}
+    <div id="hist-list">${histListHtml(s.trips)}</div></div>`;
+}
+on("agencies", "click", (e) => {
+  const b = e.target.closest("button");
+  if (!b || state.tab !== "history") return;
+  const d = b.dataset;
+  if (d.pastTrip) return openPastTrip(d.pastTrip);
+  if (d.histYear != null) state.historyYear = d.histYear;
+  else if (d.histOpen) { if (!hist.open.delete(d.histOpen)) hist.open.add(d.histOpen); }
+  else if (d.histDetail) hist.detail = d.histDetail === "1";
+  else if (d.histSort) { hist.dir = hist.sort === d.histSort ? -hist.dir : 1; hist.sort = d.histSort; }
+  else if (d.histSearch != null) { hist.search = !hist.search; hist.q = ""; }
+  else return;
+  // Drawn again: the same button keeps the keyboard's focus.
+  const key = Object.keys(d).find((k) => k.startsWith("hist")), attr = `data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+  renderAgencies();
+  if (d.histSearch != null && hist.search) $("hist-q")?.focus();
+  else $("agencies").querySelector(`[${attr}="${CSS.escape(d[key])}"]`)?.focus({ preventScroll: true });
+});
+on("agencies", "input", (e) => {
+  if (e.target.id !== "hist-q") return;
+  hist.q = e.target.value;
+  // Only the list, so the field keeps its focus; the page is then as drawn.
+  $("hist-list").innerHTML = histListHtml(journeysOf(histYearList()));
+  paneHtml.set($("agencies"), historyHtml());
+});
+
+// ---------- History on the map ----------
+// The rides along the track, in each railroad's color, while History is open:
+// all of them, or the one trip whose page it is. The map is then the
+// rider's own, at every zoom: the trains, stations, track, work and the rest
+// of the live map are put away, and come back as they were when it closes.
+let histOnly = false;   // the live map is put away
+let histTimer = 0, histDrawn = null, histFramed = null; // what's drawn, and what was framed
+const histHid = new Map(); // layer -> its visibility on the live map
+const liveLayer = (id) => id.startsWith("tt-") && id !== "tt-state-borders";
+// What the rest of the page shows or hides meanwhile is kept for then.
+const setLayout = map.setLayoutProperty.bind(map);
+map.setLayoutProperty = (id, prop, value, ...rest) => {
+  if (!histOnly || prop !== "visibility" || !liveLayer(id)) return setLayout(id, prop, value, ...rest);
+  histHid.set(id, value);
+  return map;
+};
+// Trains drawn car by car are put away with their layer: nothing to tap.
+const carsHit = trainCars.hit.bind(trainCars);
+trainCars.hit = (...args) => (histOnly ? null : carsHit(...args));
+function putLiveMapAway(away) {
+  document.body.classList.toggle("hist-map", away);
+  if (away) {
+    for (const id of map.getLayersOrder()) {
+      if (!liveLayer(id)) continue;
+      const now = map.getLayoutProperty(id, "visibility") ?? "visible";
+      if (!histHid.has(id)) histHid.set(id, now);
+      if (now !== "none") setLayout(id, "visibility", "none");
     }
-    rows += legs.length > 1 ? journeyCard(legs) : tripRowHome(legs[0]);
+    if (!histOnly) { popup.remove(); map.getCanvas().style.cursor = ""; }
+  } else if (histOnly) {
+    for (const [id, was] of histHid) if (map.getLayer(id)) setLayout(id, "visibility", was);
+    histHid.clear();
   }
-  return head + stats + mostHtml + tops + rows;
+  histOnly = away;
+}
+function histMapSoon() { clearTimeout(histTimer); histTimer = setTimeout(drawHistMap, 60); }
+function drawHistMap() {
+  const open = state.tab === "history" && !(state.selected || state.station || state.railroad || state.work) && (isPhone || !panelAway) && signedInHere();
+  const list = open ? pastTripLegs(state.pastTrip) || histYearList() : [];
+  const show = list.length > 0, scope = `${state.pastTrip || ""}|${state.historyYear}`;
+  if (!show) histFramed = null;
+  if (!show && !histOnly && !map.getSource("hist")) return;
+  if (!map.getLayer("tt-trains")) return void (histTimer = setTimeout(drawHistMap, 400)); // the map is still loading
+  putLiveMapAway(show);
+  const rides = list.map((r) => [r, tripPath(r)?.coords]).filter(([, p]) => p);
+  const sig = rides.map(([r, p]) => `${r.id}:${p.length}`).join();
+  if (sig !== histDrawn || !map.getSource("hist")) {
+    const features = rides.map(([r, coordinates]) => ({ type: "Feature", properties: { color: histRr(r.agency).color }, geometry: { type: "LineString", coordinates } }));
+    // Each station once, named as the zoom allows.
+    const stops = new Map();
+    for (const [r, p] of rides) {
+      for (const [key, name, coordinates] of [[r.from_key, r.from_name, p[0]], [r.to_key, r.to_name, p[p.length - 1]]]) {
+        const id = stationOfTrip(key, name, r.agency), had = stops.get(id);
+        if (had) had.properties.n++;
+        else stops.set(id, { type: "Feature", properties: { name: histName(stationLabel(id) || name), n: 1, color: histRr(r.agency).color }, geometry: { type: "Point", coordinates } });
+      }
+    }
+    const data = { type: "FeatureCollection", features: [...features, ...stops.values()] };
+    if (map.getSource("hist")) map.getSource("hist").setData(data);
+    else addHistLayers(data);
+    histDrawn = sig;
+  }
+  if (show && histFramed !== scope && rides.length && !isAway()) {
+    histFramed = scope;
+    const box = new maplibregl.LngLatBounds();
+    for (const [, p] of rides) for (const c of p) box.extend(c);
+    map.fitBounds(box, { padding: isPhone ? 24 : 70, maxZoom: 11, duration: 900 });
+  }
+}
+function addHistLayers(data) {
+  const dark = document.documentElement.dataset.theme === "dark";
+  const line = { type: "line", source: "hist", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" } };
+  const point = { source: "hist", filter: ["==", ["geometry-type"], "Point"] };
+  map.addSource("hist", { type: "geojson", data });
+  map.addLayer({ id: "hist-glow", ...line, paint: { "line-color": ["get", "color"], "line-width": 9, "line-opacity": 0.22, "line-blur": 5 } });
+  map.addLayer({ id: "hist-line", ...line, paint: { "line-color": ["get", "color"], "line-width": 2.5 } });
+  map.addLayer({ id: "hist-dot", type: "circle", ...point, paint: { "circle-radius": 3.5, "circle-color": "#fff", "circle-stroke-width": 2, "circle-stroke-color": ["get", "color"] } });
+  map.addLayer({ id: "hist-name", type: "symbol", ...point, minzoom: 4,
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-variable-anchor": ["bottom", "top", "left", "right"], "text-radial-offset": 0.8, "symbol-sort-key": ["-", 0, ["get", "n"]] },
+    paint: { "text-color": dark ? "#fff" : "#1c1c1e", "text-halo-color": dark ? "#0c0c0d" : "#fff", "text-halo-width": 1.6 } });
+}
+map.on("style.load", histMapSoon); // light to dark: the layers are new
+
+// ---------- A past trip's page ----------
+// A train's page, as that day was: the same header, status row and stops,
+// with the track and the weather at the rider's two stations, their notes,
+// and their other rides on the line.
+const pastTripLegs = (id) => (id && journeysOf(account?.taken?.() || []).find((j) => j.some((r) => r.id === id))) || null;
+
+// The weather at a place at a time: what it was, or what's forecast, from
+// Open-Meteo, which is sent the station's coordinates and the day. Left out
+// unless config.js turns it on.
+const WEATHER = Boolean(window.TRAINSHEET_WEATHER);
+const WEATHER_CREDIT = `${T("Weather by")} <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.`;
+// WMO weather codes, in words.
+function skyWords(code) {
+  if (code <= 3) return T(["clear", "mostly clear", "partly cloudy", "cloudy"][code]);
+  if (code <= 48) return T("fog");
+  if (code <= 57) return T("drizzle");
+  if (code <= 67 || (code >= 80 && code <= 82)) return T([61, 80].includes(code) ? "light rain" : [65, 82].includes(code) ? "heavy rain" : "rain");
+  if (code <= 77 || code === 85 || code === 86) return T([71, 85].includes(code) ? "light snow" : [75, 86].includes(code) ? "heavy snow" : "snow");
+  return T("thunderstorms");
+}
+const skies = new Map(); // "lat,lon|day" -> its hours, null until they're in
+function weatherAt(place, ms) {
+  if (!WEATHER || !place || !Number.isFinite(ms)) return "";
+  const hour = new Date(Math.round(ms / 3600000) * 3600000), day = hour.toISOString().slice(0, 10);
+  const lat = place.lat.toFixed(2), lon = place.lon.toFixed(2), key = `${lat},${lon}|${day}`;
+  if (!skies.has(key)) {
+    skies.set(key, null);
+    const past = ms < Date.now() - 6 * 86400000; // the archive runs a few days behind
+    fetch(`https://${past ? "archive-api.open-meteo.com/v1/archive" : "api.open-meteo.com/v1/forecast"}?latitude=${lat}&longitude=${lon}&start_date=${day}&end_date=${day}&hourly=temperature_2m,weather_code&timezone=GMT`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.hourly) { skies.set(key, d.hourly); renderDetail(); } })
+      .catch(() => {});
+  }
+  const h = skies.get(key), c = h?.temperature_2m?.[hour.getUTCHours()];
+  if (c == null) return "";
+  const km = state.units === "km";
+  return `${Math.round(km ? c : c * 1.8 + 32)}°${km ? "C" : "F"}, ${skyWords(h.weather_code[hour.getUTCHours()])}`;
+}
+// Under a stop's name: its track, on the sign departures have, and the weather.
+const stopUnder = (track, sky) => (track || sky ? `<span class="stop-under">${track ? `<span class="trk">${esc(T("Track {n}", { n: track }))}</span>` : ""}${sky ? `<span>${esc(sky)}</span>` : ""}</span>` : "");
+
+// A tracked train's stops: where the rider got on, kept in the list when the
+// stops before the train fold away, and what's under it and their own stop.
+function boardedAt(t, rec, dest) {
+  const i = rec?.fromKey ? t.stops.findIndex((s) => s.key === rec.fromKey) : -1;
+  return i < dest ? i : -1;
+}
+const trackOf = (s) => String(s?.track ?? "").trim() || null; // (Amtrak's may be a space)
+const riderStop = (t, s, leaving) => stopUnder(trackOf(s), weatherAt(tripPlace(s.key, s.name, t.agency), Date.parse((leaving && s.dep) || s.time || s.scheduled)));
+
+function openPastTrip(id) {
+  if (!pastTripLegs(id)) return;
+  clearInterval(predictionTimer);
+  leavePage({ trip: id });
+  Object.assign(state, { selected: null, station: null, predictions: null, car: null, railroad: null, line: null, work: null, pastTrip: id });
+  syncBack();
+  setFollow(false);
+  setUrlSelection();
+  applySelectionFilter();
+  showDetailView(true);
+  renderAll(); // (its page too)
+  if (isPhone) setSheet("");
+}
+function rideBoard(r) {
+  const known = ["from", "to"].some((end) => rideLate(r, end) != null);
+  const row = (end) => {
+    const from = end === "from", key = r[`${end}_key`], name = r[`${end}_name`], at = Date.parse(from ? r.depart_at : r.arrive_at);
+    if (!name) return "";
+    const late = rideLate(r, end), sid = stationOfTrip(key, name, r.agency), tz = histTz(r, end);
+    const link = state.stations.has(sid) ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: histName(name) }))}"` : "";
+    return `<li class="${from ? "ride-from" : "dest"}${late >= LATE_MIN ? " delayed" : ""}${link ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(histName(name))}${stopUnder(r.ride?.[end]?.track, weatherAt(tripPlace(key, name, r.agency), at))}</span><span class="time current">${esc(histClock(at, tz)) || "—"}</span>${known ? `<span class="time estimated">${late == null ? "" : esc(histClock(Date.parse(r.ride[end].due), tz))}</span>` : ""}</li>`;
+  };
+  const rows = row("from") + row("to");
+  return rows && `<div class="stops-scroll train-board${known ? " two-times" : ""}">
+    <div class="board-head"><span>${T("Station")}</span><span>${T(known ? "Actual" : "Time")}</span>${known ? `<span>${T("Scheduled")}</span>` : ""}</div>
+    <ol class="stops tracked-leg" style="--line-color:${histRr(r.agency).color}">${rows}</ol></div>`;
+}
+// The rider's rides on a line, as a train's track record is.
+function lineRides(r) {
+  const rides = r.route ? account.taken().filter((x) => x.agency === r.agency && x.route === r.route) : [];
+  if (rides.length < 2) return "";
+  const known = rides.map((x) => [x, rideLate(x, "to")]).filter(([, m]) => m != null), on = known.filter(([, m]) => m <= ON_TIME_MIN).length;
+  const worst = known.reduce((w, k) => (!w || k[1] > w[1] ? k : w), null), far = rides.reduce((m, x) => m + tripMeters(x), 0);
+  const tiles = [worst && statTile(`${on}/${known.length}`, esc(T("within {n} min", { n: ON_TIME_MIN })), on >= known.length * 0.8 ? "good" : "warn"),
+    far && statTile(histDist(far), esc(T("ridden"))),
+    worst && statTile(Math.max(0, worst[1]), esc(T("worst, {day}", { day: histDay(worst[0].service_date, { month: "short", day: "numeric" }) })), worst[1] > 30 ? "bad" : worst[1] > ON_TIME_MIN ? "warn" : "good")].filter(Boolean);
+  return tiles.length ? rrSection("line-rides", T("Your {line} rides", { line: r.route }), rides.length, `<div class="history"><div class="rr-stats">${tiles.join("")}</div></div>`) : "";
+}
+function renderPastTrip() {
+  const legs = pastTripLegs(state.pastTrip), el = $("train-detail");
+  if (!legs) return;
+  const r = legs[0], last = legs[legs.length - 1], a = histRr(r.agency), t = histTrain(r), one = legs.length === 1;
+  if (state.car?.page && state.car.id === t.id) return renderModelPage(t, el);
+  const top = el.scrollTop, shown = el.querySelector(".train-hero .consist-strip"), left = shown?.scrollLeft || 0;
+  const line = r.route && !singleLine(r.agency) ? `data-open-line="${esc(r.route)}" data-line-railroad="${esc(r.agency)}"` : `data-railroad="${esc(r.agency)}"`;
+  const title = one ? `${r.number ? plate(r.number, a.color) : ""} <h2><button type="button" class="hero-link" ${line}>${escTitle(r.route || a.name)}</button></h2>`
+    : `${legs.map((x) => plate(x.number || histRr(x.agency).short, histRr(x.agency).color)).join(" ")} <h2>${esc(Tn(legs.length, "1 train", "{n} trains"))}</h2>`;
+  const from = histName(r.from_name), to = histName(last.to_name);
+  const hero = `<div class="hero train-hero">
+      <div class="train-id">
+        ${!one || r.route ? `<button type="button" class="agency-name hero-link" data-railroad="${esc(r.agency)}"><span>${railroadMark(r.agency)}${esc(a.short || a.name)}</span></button>` : ""}
+        <div class="hero-title">${title}</div>
+      </div>
+      ${from || to ? `<p class="od">${esc(from)}${from && to ? `<span class="arrow">→</span>` : ""}${to ? `<strong>${esc(to)}</strong>` : ""}</p>` : ""}
+      ${one ? consistSection(t) : ""}
+    </div>`;
+  const far = legs.reduce((m, x) => m + tripMeters(x), 0), took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
+  const day = histDay(r.service_date, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const sums = [took > 0 ? fmtSpan(took) : "", far ? histDist(far) : ""].filter(Boolean).join(" · ");
+  const facts = `<div class="train-next hero-actions">
+      <div class="next-place">${sums ? `<span>${esc(day)}</span><strong>${esc(sums)}</strong>` : `<strong>${esc(day)}</strong>`}</div>
+      <button type="button" class="btn primary small" data-trip-edit="${esc(r.id)}">${T("Edit")}</button>
+    </div>`;
+  const arrived = histClock(Date.parse(last.arrive_at), histTz(last, "to")), late = lateText(histLate(legs));
+  const status = arrived ? `<div class="train-status"><div class="train-report"><span class="ft-note">${esc(T("Arrived {time}", { time: arrived }))}</span>${late.text ? `<span class="pill ${late.cls}">${esc(late.text)}</span>` : ""}</div></div>` : "";
+  const boards = legs.map((x, i) => {
+    const board = rideBoard(x);
+    if (one) return board && rrSection("stops", T("Your ride"), null, board);
+    const wait = i ? Date.parse(x.depart_at) - Date.parse(legs[i - 1].arrive_at) : 0;
+    return `<section class="rr-sec trip-train">${wait > 0 ? `<p class="stops-hint">${esc(T("{time} between trains", { time: fmtSpan(wait) }))}</p>` : ""}<h3 class="section-title">${x.number ? plate(x.number, histRr(x.agency).color, "xs") : ""} ${esc(x.route || histRr(x.agency).name)}</h3>${board}</section>`;
+  });
+  const notes = [...new Set(legs.map((x) => x.notes).filter(Boolean))];
+  renderParts(el, `trip:${r.id}`, [hero, facts, status, ...boards,
+    notes.length ? rrSection("trip-notes", T("Notes"), null, notes.map((n) => `<p class="trip-notes">${esc(n)}</p>`).join("")) : "",
+    one ? onBoardFor(t) : "", one ? lineRides(r) : "",
+    arrived ? `<p class="history-note">${T("Times are local to each station.")}${WEATHER ? ` ${WEATHER_CREDIT}` : ""}</p>` : ""]);
+  el.scrollTop = top;
+  const strip = el.querySelector(".consist-strip");
+  if (strip && strip !== shown) {
+    strip.scrollLeft = left;
+    bindConsistIndicator(strip);
+  }
 }
 
 function tripRowHome(r) {
@@ -3171,7 +3562,7 @@ function tripRowHome(r) {
     : [tripTime(r.depart_at, r.from_key, r.agency), r.service_date.slice(0, 4) !== String(new Date().getFullYear()) ? r.service_date.slice(0, 4) : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="home-row trip-row" data-trip="${esc(r.id)}">
       ${past ? plate(r.number || a.short, a.color, "xs") : `<span class="tr-date"><span>${esc(month)}</span><strong>${day}</strong></span>`}
-      <span class="home-row-text"><span class="title">${esc([past ? "" : a.short, r.route || (past ? a.name : ""), r.number && !past ? r.number : ""].filter(Boolean).join(" "))}</span>
+      <span class="home-row-text"><span class="title">${[past ? "" : rrLink(r.agency, a.short), r.route ? esc(r.route) : past ? rrLink(r.agency, a.name) : "", past ? "" : esc(r.number || "")].filter(Boolean).join(" ")}</span>
         <span class="sub">${esc([leg, when].filter(Boolean).join(" · "))}</span></span>
       ${past ? "" : `<span class="tr-bell" title="${T("Tracked on the day")}">${BELL_ICON}</span>`}
     </button>`;
@@ -3298,7 +3689,7 @@ function nearbyHtml() {
     return `<div class="near-row">
       <button type="button" class="result near-train" data-select="${esc(t.id)}">
         <span class="near-plate">${plate(t.number || a.short, a.color, "xs")}</span>
-        <span class="near-text"><span class="title">${esc(trainTitle(t))}</span><span class="sub">${esc([a.short, away].join(" · "))}</span>${where || status
+        <span class="near-text"><span class="title">${esc(trainTitle(t))}</span><span class="sub">${dots(rrLink(t.agency), esc(away))}</span>${where || status
           ? `<span class="sub">${statusSpan(t, "status")}${where && status ? " · " : ""}${esc(where)}</span>` : ""}</span>
       </button>
       ${tracked ? `<span class="near-tracking">${BELL_ICON}${T("Tracking")}</span>`
@@ -3361,49 +3752,29 @@ function statusSpan(t, kind) {
   return `<span class="${kind} ${st.cls}${inferred ? " inferred" : ""}"${inferred ? ` title="${INFERRED_TITLE}"` : ""}>${esc(st.text)}</span>`;
 }
 
-// The train's card: its next stop and the end of the ride (the stop it's
-// tracked to, or its last), each with its own time and how late it is there,
-// so "On time" here and "Likely 8 min late" there are plainly about two
-// places. Then Track. In the corner, the speed and how old the position is.
+// The countdown and tracking controls share the railroad header. Keep the
+// changing facts separate from the drawing so a refresh doesn't move it.
 function trainFacts(t) {
   const next = t.stops?.find((s) => s.status === "next") || t.stops?.find((s) => s.status === "future");
   const nextName = next?.name || t.nextStop;
   const at = next && Date.parse(next.time);
-  const eta = at ? fmtIn(at) : "";
-  const status = statusSpan(t, "ft-st");
+  const eta = at && !t.cancelled ? fmtIn(at) : "";
+  const label = next?.here || eta === T("now") ? T("Now") : eta ? T("Next in {time}", { time: eta }) : T("Next stop");
+  const arrival = at && state.rrCollapsed.has("stops") ? fmtTime(next.time, next.tz) : "";
+  const summary = `<div class="train-next hero-actions">
+    ${nextName ? `<div class="next-place"><span>${esc(label)}${arrival ? " · " + esc(arrival) : ""}</span><strong>${esc(nextName)}</strong></div>` : ""}
+    ${trackButton(t)}
+  </div>`;
   let speed = "";
   if (t.speedMph != null && !t.estimated) {
     const km = unitsOf(t.agency) === "km", v = Math.round(km ? t.speedMph * KM_PER_MI : t.speedMph);
-    speed = `${v} ${km ? "km/h" : T("mph")} · `;
+    speed = `<span class="ft-speed"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-label="${T("Speed")}"><path d="M2.8 15a8 8 0 1 1 14.4 0M10 11l4-5"/></svg>${v} ${km ? "km/h" : T("mph")}</span>`;
   }
-  const source = `<span class="ft-gps" title="${esc(t.estimated ? T("Estimated from predicted times") : T("GPS"))}">${t.estimated ? `${T("Estimated")} · ` : SIGNAL_ICON}${speed}${fmtAgo(t.updated)}</span>`;
-  const was = (ms, tz) => { const time = esc(fmtTime(new Date(ms).toISOString(), tz)); return `<s aria-label="${esc(T("scheduled {time}", { time }))}">${time}</s>`; };
-  const sched = next && Date.parse(next.scheduled);
-  const nextRow = `<div class="ft-row">
-      <div class="ft-head"><span class="ft-label">${nextName ? T("Next stop") : status}</span>${source}</div>
-      ${nextName ? `<strong class="ft-name">${esc(nextName)}</strong><span class="ft-eta">${esc(eta === T("now") ? T("Now") : eta)}</span>
-      ${status || "<span></span>"}<span class="ft-time">${at ? esc(fmtTime(next.time, next.tz)) : ""}${at && Math.round((at - sched) / 60000) >= LATE_MIN ? ` ${was(sched, next.tz)}` : ""}</span>` : ""}
-    </div>`;
-  // A railroad's own last report of it (a detail source's).
-  const seen = t.reported ? `<p class="ft-note">${esc(T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }))}</p>` : "";
-  return `<div class="facts"><div class="ft">${nextRow}${endRow(t, next, was)}<div class="ft-act">${trackButton(t)}</div></div>${seen}</div>`;
-}
-// The card's second row. Nothing when the next stop is that stop.
-function endRow(t, next, was) {
-  const stop = guessStop(t);
-  if (!stop?.time || stop === next || stop.status === "past") return "";
-  const guess = likelyDelays(t)?.get(stop.key), shown = shownTimes(t).get(stop.key);
-  const label = stop === t.stops[t.stops.length - 1] ? T("Last stop") : T("Your stop");
-  // How late there: likely, from past trips; else as the railroad has it
-  // (unless it gives only the timetable's times, which say nothing).
-  const min = shown.late, late = lateText(guess ? min ?? guess.min : t.delayMin != null ? min : null);
-  const text = !guess ? late.text : guess.usual ? T(late.cls === "good" ? "Usually on time" : "Usually {late}", { late: late.text.toLowerCase() })
-    : likelyText(min ?? guess.min, t.delayMin).replace(/^./, (c) => c.toUpperCase());
-  const struck = min >= LATE_MIN ? was(shown.sched, stop.tz) : "";
-  return `<div class="ft-row ft-end">
-      <strong class="ft-name">${esc(stop.name)}</strong><span class="ft-eta"${shown.guessed ? ` title="${esc(guessTitle(stop))}"` : ""}>${shown.guessed ? "~" : ""}${esc(fmtTime(new Date(shown.at).toISOString(), stop.tz))}</span>
-      <span class="ft-st ${text ? late.cls : ""}">${esc(text || label)}</span><span class="ft-time">${struck || (text ? label : "")}</span>
-    </div>`;
+  const note = t.estimated ? `${T("No GPS")} · ${fmtAgo(t.updated)}` : `${T("GPS")} · ${fmtAgo(t.updated)}`;
+  const seen = t.reported ? T("Last reported at {station}, {time}", { station: t.reported.station, time: fmtTime(new Date(t.reported.at).toISOString(), AGENCIES[t.agency]?.tz) }) : "";
+  return [summary, `<div class="train-status">
+    <div class="train-report">${speed}<span class="ft-note">${t.estimated ? "" : SIGNAL_ICON}${esc(note)}</span>${statusSpan(t, "pill")}</div>
+    ${seen ? `<div class="last-report">${esc(seen)}</div>` : ""}</div>`];
 }
 
 function trainTitle(t) {
@@ -3518,7 +3889,7 @@ function routeHtml({ from, to }) {
     return `<div class="result-row">
       <button type="button" class="result" ${live ? `data-select="${esc(live.id)}"` : `data-route-pick="${i}"`}>
         ${resultPlate(r.number || a.short, a.color)}
-        <span><span class="title">${esc(fmtTime(r.departAt, r.fromTz))} – ${esc(fmtTime(r.arriveAt, r.toTz))}</span><br><span class="sub">${esc([r.route, a.short, fmtSpan(Date.parse(r.arriveAt) - Date.parse(r.departAt))].filter(Boolean).join(" · "))}</span></span>
+        <span><span class="title">${esc(fmtTime(r.departAt, r.fromTz))} – ${esc(fmtTime(r.arriveAt, r.toTz))}</span><br><span class="sub">${dots(esc(r.route), rrLink(r.agency, a.short), esc(fmtSpan(Date.parse(r.arriveAt) - Date.parse(r.departAt))))}</span></span>
         ${live ? statusSpan(live, "status") : "<span></span>"}
       </button>${addBtn(hasTrip(r.agency, r.number, day), `data-add-route="${i}"`, name)}</div>`;
   }).join("") + (got.exact ? "" : `<p class="results-more">${T("Trains on that weekday, as the timetable runs now.")}</p>`);
@@ -3623,7 +3994,7 @@ function renderResults() {
   stationHits.sort((a, b) => a.rank - b.rank || b.st.major - a.st.major || b.st.members.length - a.st.members.length || a.st.name.localeCompare(b.st.name));
   const stationHtml = stationHits.slice(0, 6).map(({ st }) => `<button class="result" data-station="${esc(st.id)}">
       <span class="station-icon" style="--c:${AGENCIES[st.agencies[0]].color}"></span>
-      <span><span class="title">${esc(st.name)}</span><br><span class="sub">${esc([st.place, st.agencies.map((id) => AGENCIES[id].short).join(", ")].filter(Boolean).join(" · "))}</span></span>
+      <span><span class="title">${esc(st.name)}</span><br><span class="sub">${dots(esc(st.place), st.agencies.map((id) => rrLink(id)).join(", "))}</span></span>
       <span></span>
     </button>`).join("");
   const stationBlock = stationHtml ? `<div class="group-title">${T("Stations")}</div>${stationHtml}` : "";
@@ -3646,7 +4017,7 @@ function renderResults() {
     const a = AGENCIES[l.agency];
     return `<button class="result" data-open-line="${esc(l.name)}" data-line-railroad="${l.agency}">
       <span class="line-icon">${lineMark(l.agency, l.name)}</span>
-      <span><span class="title">${esc(l.name)}</span><br><span class="sub">${esc(a.short)}</span></span>
+      <span><span class="title">${esc(l.name)}</span><br><span class="sub">${rrLink(l.agency)}</span></span>
       <span class="count">${T("{n} running", { n: l.running })} ›</span>
     </button>`;
   }).join("") : "";
@@ -3688,7 +4059,7 @@ function renderResults() {
       .filter(Boolean).join(" · ") || T(a.region);
     return `<div class="result-row"><button class="result" data-select="${esc(t.id)}">
       ${resultPlate(t.number || a.short, a.color)}
-      <span><span class="title">${esc(trainTitle(t))}</span><br><span class="sub">${esc(a.short)} · ${esc(sub)}</span></span>
+      <span><span class="title">${esc(trainTitle(t))}</span><br><span class="sub">${dots(rrLink(t.agency), esc(sub))}</span></span>
       ${statusSpan(t, "status")}
     </button>${t.number ? addBtn(hasTrip(t.agency, t.number, localDay()), `data-add-train="${esc(t.id)}"`, `${a.short} ${t.number}`) : ""}</div>`;
   };
@@ -3968,7 +4339,7 @@ function upcomingHtml(list) {
     const leaves = T("leaves {place} at {time}", { place: u.origin, time: fmtTime(new Date(u.at).toISOString(), u.tz) });
     return `<div class="result-row"><button type="button" class="result upcoming" data-upcoming="${esc(k)}" aria-expanded="${open}">
       ${resultPlate(u.number || a.short, a.color)}
-      <span><span class="title">${esc(u.dest ? T("{line} to {place}", { line: u.line, place: u.dest }) : u.line)}</span><br><span class="sub">${esc(a.short)} · ${esc(leaves)}${u.dayLabel ? ` · ${esc(u.dayLabel)}` : ""}</span></span>
+      <span><span class="title">${esc(u.dest ? T("{line} to {place}", { line: u.line, place: u.dest }) : u.line)}</span><br><span class="sub">${rrLink(u.id)} · ${esc(leaves)}${u.dayLabel ? ` · ${esc(u.dayLabel)}` : ""}</span></span>
       <span class="status neutral">${u.dayLabel && u.at - Date.now() >= 24 * 3600 * 1000 ? esc(tripDate(u.dayIso)) : esc(u.at - Date.now() < 30000 ? T("now") : T("in {time}", { time: fmtIn(u.at) }))}</span>
     </button>${u.number ? addBtn(hasTrip(u.id, u.number, localDay(u.at, u.tz)), `data-add-later="${esc(k)}"`, `${a.short} ${u.number}`) : ""}</div>${open ? upcomingStops(u) : ""}`;
   }).join("");
@@ -4178,23 +4549,33 @@ for (const type of ["pointerup", "pointercancel"]) {
 
 // A railroad's, a line's or a train's page takes its colour: the whole panel
 // is tinted with it, evenly and faintly (design.css, .panel::before), so
-// every page looks like its subject. A station's page, which several
-// railroads share, has none, nor do the lists.
+// every page looks like its subject: a line's, a train's and a car's have the
+// railroad's color, as their headers do. A railroad's own page is plain, its
+// color in its logo; a station's page, which several railroads share, has
+// none, nor do the lists.
 function pageWash() {
-  if (state.railroad) return (state.line ? lineColor(state.railroad, state.line) : null) || AGENCIES[state.railroad]?.color || null;
-  if (state.station) return null;
-  const t = state.trains.get(state.selected);
-  return t ? t.routeColor || AGENCIES[t.agency]?.color || null : null;
+  if (state.pastTrip) return histRr(pastTripLegs(state.pastTrip)?.[0].agency).color;
+  if (state.station || state.railroad && !state.line && !state.car?.page) return null;
+  return AGENCIES[state.railroad || state.trains.get(state.selected)?.agency]?.color || null;
 }
 function applyWash() {
   const panel = $("panel"), color = $("view-train").hidden ? null : pageWash();
   panel.toggleAttribute("data-wash", Boolean(color));
-  if (color) panel.style.setProperty("--wash", color); // (kept when there's none, so it fades out in its colour)
+  if (!color) return; // (kept, so the tint fades out in its colour)
+  panel.style.setProperty("--wash", color);
+  panel.style.setProperty("--train-brand", mutedColor(color)); // the page's header
 }
 function renderDetail() {
   if (pressing) { redrawAfterPress = true; return; }
+  drawDetail();
+  fillPageBar();
+  syncPageBar();
+}
+function drawDetail() {
   syncLivePanel(); // a train tracked or let go while its page is open
   applyWash();
+  histMapSoon();
+  if (state.pastTrip) return renderPastTrip();
   if (state.work) return renderWork();
   if (state.railroad) return renderRailroad();
   if (state.station) return renderStation();
@@ -4206,70 +4587,146 @@ function renderDetail() {
   }
   // How far the cars strip is scrolled, kept per train across re-renders
   // and a visit to a car's model page.
-  const shown = el.querySelector(".consist-strip");
+  const shown = el.querySelector(".train-hero .consist-strip");
   if (shown && el.dataset.train) stripScroll.set(el.dataset.train, shown.scrollLeft);
   if (state.car?.page && state.car.id === t.id) return renderModelPage(t, el);
   loadNotices(t);
   loadCrowd(t);
   loadHistory(t);
   const a = AGENCIES[t.agency];
-  const lineColor = t.routeColor || a.color;
+  const keepScroll = el.scrollTop;
+  el.dataset.train = t.id;
+  const link = t.route && !singleLine(t.agency)
+    ? `data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}"`
+    : `data-railroad="${t.agency}"`;
+  const hero = `<div class="hero train-hero">
+      <div class="train-id">
+        ${trainTitle(t) !== a.name ? `<button type="button" class="agency-name hero-link" data-railroad="${t.agency}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(t.agency)}${esc(a.short || a.name)}</span></button>` : ""}
+        <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2><button type="button" class="hero-link" ${link}>${escTitle(trainTitle(t))}</button></h2></div>
+      </div>
+      ${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
+      ${consistSection(t)}
+    </div>`;
+  const opened = pageKeys.get(el) !== `train:${t.id}`;
+  renderParts(el, `train:${t.id}`, [hero, ...trainFacts(t), crowdSection(t), noticesHtml(t), trainStops(t), onBoardFor(t), historySection(t)]);
+  if (opened) flipPlate(el.querySelector(".hero-title .plate > span"));
+  el.scrollTop = keepScroll;
+  const strip = el.querySelector(".consist-strip");
+  if (strip && strip !== shown) {
+    strip.scrollLeft = stripScroll.get(t.id) || 0;
+    bindConsistIndicator(strip);
+  }
+}
+
+// A page's header collapses into the Back bar as it scrolls away: its name
+// takes the place of Back's label once the title has gone under the bar, with
+// what the header said of it (a train's status, a station's city, a line's
+// railroad) on a second line.
+const pageTitle = (el) => el.querySelector(".hero-title, .hero h2, .page-title");
+const goneUnder = (node, top) => node.getBoundingClientRect().bottom <= top + 0.5;
+function fillPageBar() {
+  const el = $("train-detail"), t = el.querySelector(".train-hero:not(.plain-hero)") && state.trains.get(state.selected);
+  const sub = t ? statusSpan(t, "status") : `<span class="bar-sub">${esc(el.querySelector(".station-hero")?.dataset.barSub ?? (el.querySelector(".hero .agency-name, .model-sub")?.textContent.trim() || ""))}</span>`;
+  const name = t ? `${t.number ? `<span class="tb-num">${esc(t.number)}</span> ` : ""}${esc(trainTitle(t))}` : esc(pageTitle(el)?.textContent.trim() || "");
+  setPane($("page-bar"), `<strong>${name}</strong>${sub}`);
+}
+// On a train's, a line's or a car's page, the bar has the railroad's color until that
+// has gone under it too; then it turns plain (design.css) and a train's status
+// joins its name. The route, next stop, Track and the live row fade out just before
+// they reach the bar, never cut in half by it.
+const ROW_FADE_PX = 28, BAR_FADE_PX = 14;
+function syncPageBar() {
+  const el = $("train-detail"), view = $("view-train"), title = pageTitle(el), train = el.querySelector(".train-hero");
+  // Read everything, then write.
+  const top = el.getBoundingClientRect().top;
+  const named = Boolean(title) && goneUnder(title, top), fade = Math.min(BAR_FADE_PX, Math.max(0, el.scrollTop));
+  const rows = !train ? [] : [...el.querySelectorAll(".train-hero .od, .train-next > *, .train-status > *")]
+    .map((row) => [row, (row.getBoundingClientRect().top - top) / ROW_FADE_PX]);
+  // (only a train's page has a next stop and a live row under its header)
+  const status = el.querySelector(".train-status");
+  const plain = !train || !goneUnder(el.querySelector(".train-next") || train, top) ? null
+    : !status || goneUnder(status, top) ? "page" : "live";
+  for (const [row, seen] of rows) row.style.opacity = seen < 1 ? Math.max(0, seen) : "";
+  el.style.setProperty("--bar-fade", `${fade}px`);
+  view.toggleAttribute("data-bar-title", named);
+  if (plain) view.dataset.barPlain = plain;
+  else delete view.dataset.barPlain;
+}
+$("train-detail").addEventListener("scroll", syncPageBar, { passive: true });
+function syncListBar() {
+  const el = $("agencies"), title = pageTitle(el);
+  $("list-top").toggleAttribute("data-bar-title", Boolean(title) && goneUnder(title, el.getBoundingClientRect().top));
+}
+$("agencies").addEventListener("scroll", syncListBar, { passive: true });
+
+// A railroad's color, muted for the header of its trains', lines' and cars' pages: half as vivid
+// (OKLCH chroma) and between two dark lightnesses, so white text reads on
+// every railroad's, the bright yellows' too.
+function mutedColor(color) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(color.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = Math.min(0.45, Math.max(0.36, 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s));
+  const A = (1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s) / 2;
+  const B = (0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s) / 2;
+  const [x, y, z] = [L + 0.3963377774 * A + 0.2158037573 * B, L - 0.1055613458 * A - 0.0638541728 * B, L - 0.0894841775 * A - 1.291485548 * B].map((v) => v ** 3);
+  return "#" + [4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z, -0.0041960863 * x - 0.7034186147 * y + 1.707614701 * z]
+    .map((c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))).toString(16).padStart(2, "0")).join("");
+}
+
+function trainStops(t) {
+  if (!t.stops?.length) return "";
+  const lineColor = t.routeColor || AGENCIES[t.agency].color;
   // A tracked train: the rest of the ride, from the station it's at (or the
   // last it left) to the stop being tracked to, is drawn in the line's color;
   // the stops before and after are greyed out.
   const rec = state.tracked.find((r) => r.id === t.id);
-  const ahead = t.stops?.findIndex((s) => s.status !== "past") ?? -1;
-  const indexOf = (key) => (key ? t.stops?.findIndex((s) => s.key === key) ?? -1 : -1);
-  const dest = !rec || !t.stops ? -1 : rec.stopKey ? indexOf(rec.stopKey) : t.stops.length - 1;
+  const ahead = t.stops.findIndex((s) => s.status !== "past");
+  const dest = !rec ? -1 : rec.stopKey ? t.stops.findIndex((s) => s.key === rec.stopKey) : t.stops.length - 1;
   const at = ahead >= 0 && t.stops[ahead].here;
   const from = at ? ahead : ahead - 1;
   const leg = (i) => dest < 0 ? ""
-    : i === dest ? " dest" : i > dest ? " beyond" : i === from ? " ride-from" : i < from ? " before" : " ride";
-  const times = shownTimes(t);
-  // The stops it has passed fold into one row, but for the last of them, so
-  // the page opens on where it is and what's ahead; the row unfolds them.
-  const passed = ahead < 0 ? (t.stops?.length || 0) : ahead;
-  const fold = !pastOpen.has(t.id) && passed > 2 ? passed - 1 : 0;
-  const foldRow = fold ? `<li class="past fold" data-fold-past role="button" tabindex="0"><span class="stop-dot" aria-hidden="true"></span><span>${esc(Tn(fold, "{n} earlier stop", "{n} earlier stops"))}</span><span class="time" aria-hidden="true">›</span></li>` : "";
-  const stops = t.stops?.length
-    ? rrSection("stops", T("Stops"), t.stops.length, `<div class="stops-scroll"><ol class="stops" style="--line-color:${lineColor}">${foldRow}${t.stops.map((s, i) => {
-        if (i < fold) return "";
-        // One time a stop. Late by five minutes or more: the new time, with
-        // the timetable's beside it, smaller and struck through. "~" where
-        // it's Trainsheet's own, from the train's past trips.
-        const x = times.get(s.key) || { at: Date.parse(s.time), late: null };
-        const clock = Number.isFinite(x.at) ? `${x.guessed ? "~" : ""}${fmtTime(new Date(x.at).toISOString(), s.tz)}` : fmtTime(s.time, s.tz);
-        const was = x.late >= LATE_MIN ? fmtTime(s.scheduled, s.tz) : "";
-        const time = was ? `<span class="late">${clock}</span><s class="was" aria-label="${esc(T("scheduled {time}", { time: was }))}">${was}</s>` : clock;
-        // Each stop opens its station's page ("back" returns to this train).
-        const sid = s.key && state.stationOfKey?.get(s.key);
-        const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
-        return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(s.name)}</span><span class="time"${x.guessed ? ` title="${esc(guessTitle(s))}"` : ""}>${time}</span></li>`;
-      }).join("")}</ol></div>${likelyNote(t)}`)
-    : "";
-  // Re-rendering replaces the content; keep the reader where they were in
-  // the panel, the cars strip and the stop list (same train only).
-  const same = el.dataset.train === t.id;
-  const keepScroll = el.scrollTop;
-  const keepStops = same ? el.querySelector(".stops-scroll")?.scrollTop || 0 : 0;
-  el.dataset.train = t.id;
-  const hero = `<div class="hero train-hero">
-      <div class="hero-title">${t.number ? plate(t.number, a.color) : ""}<h2>${t.route && !singleLine(t.agency)
-        // The title is the train's line: it opens the line's page (or, with
-        // no line or just the one, the railroad's).
-        ? `<button type="button" class="hero-link" data-open-line="${esc(t.route)}" data-line-railroad="${t.agency}" style="--hc:${t.routeColor || a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`
-        : `<button type="button" class="hero-link" data-railroad="${t.agency}" style="--hc:${a.color}">${escTitle(trainTitle(t))}<span class="hero-go" aria-hidden="true">›</span></button>`}</h2></div>
-      <div class="hero-route">${t.destination ? `<p class="od">${t.origin ? `${esc(t.origin)}<span class="arrow">→</span>` : `${T("to")} `}<strong>${esc(t.destination)}</strong></p>` : ""}
-        <button type="button" class="agency-name hero-link" data-railroad="${t.agency}" style="--agency:${a.color}"><span class="rr-named">${railroadMark(t.agency)}${esc(a.name)}</span></button></div>
-      ${consistSection(t)}
-    </div>`;
-  const opened = pageKeys.get(el) !== `train:${t.id}`;
-  renderParts(el, `train:${t.id}`, [hero, trainFacts(t), crowdSection(t), noticesHtml(t), stops, onBoardFor(t), historySection(t)]);
-  if (opened) flipPlate(el.querySelector(".hero-title .plate > span"));
-  el.scrollTop = keepScroll;
-  const strip = el.querySelector(".consist-strip"), list = el.querySelector(".stops-scroll");
-  if (strip) strip.scrollLeft = stripScroll.get(t.id) || 0;
-  if (list) list.scrollTop = keepStops;
+    : i === dest ? " dest" : i > dest ? " beyond" : i === boarded && i < from ? " ride-from boarded" : boarded >= 0 && i > boarded && i < from ? " ride" : i === from ? " ride-from" : i < from ? " before" : " ride";
+  const likely = likelyDelays(t);
+  // Keep the last station in view when it anchors the tracked portion.
+  const earlier = Math.max(0, dest >= 0 ? from : ahead);
+  const expanded = pastOpen.has(t.id);
+  // The rider's own stop stays in the list when the ones around it fold.
+  const boarded = boardedAt(t, rec, dest);
+  const folded = earlier - (boarded >= 0 && boarded < earlier && !expanded ? 1 : 0);
+  // The stops already passed fold into the list's first row.
+  const fold = folded ? `<button type="button" class="earlier" data-fold-past aria-expanded="${expanded}">${
+    expanded ? T("Hide earlier stops") : Tn(folded, "Show {n} earlier stop", "Show {n} earlier stops")}</button>` : "";
+  // Two kinds of time: Live, the railroad's own, and Estimated, Trainsheet's
+  // from the train's past trips. A train with no live times has the one
+  // column, Estimated: from its past trips, or else its timetable.
+  const predicted = t.statusText !== "Scheduled" && t.stops.some((s) =>
+    s.time && (!t.estimated || t.delayMin != null || !s.scheduled || Date.parse(s.time) !== Date.parse(s.scheduled)));
+  const two = predicted && Boolean(likely?.size);
+  const rows = t.stops.map((s, i) => {
+    if (!expanded && i < earlier && i !== boarded) return "";
+    const guess = likely?.get(s.key);
+    const guessAt = guess && estimatedAt(s, guess.min, i === t.stops.length - 1);
+    const guessLate = Boolean(guess) && lateText(guess.min).cls !== "good";
+    const late = predicted ? Math.round((Date.parse(s.time) - Date.parse(s.scheduled)) / 60000) >= LATE_MIN : guessLate;
+    const main = predicted ? s.time : guessAt || s.time || s.scheduled;
+    const times = `<span class="time current">${esc(fmtTime(main, s.tz)) || "—"}</span>${two
+      ? `<span class="time estimated${guessLate ? " late" : ""}">${guessAt ? esc(fmtTime(guessAt, s.tz)) : s.status === "past" ? "" : "—"}</span>` : ""}`;
+    // Each stop opens its station's page ("back" returns to this train).
+    const sid = s.key && state.stationOfKey?.get(s.key);
+    const link = sid ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: s.name }))}"` : "";
+    return `<li class="${s.status}${s.here ? " here" : ""}${leg(i)}${late ? " delayed" : ""}${sid ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(s.name)}${dest >= 0 && (i === boarded || i === dest) ? riderStop(t, s, i === boarded) : ""}</span>${times}</li>`;
+  }).join("");
+  const estimatedHead = `<span title="${esc(likely?.size ? T("From this train's past trips") : T("From the railroad's timetable"))}">${T("Estimated")}</span>`;
+  const board = `<div class="stops-scroll train-board${two ? " two-times" : ""}">
+    <div class="board-head"><span>${T("Station")}</span>${predicted ? `<span>${T("Live")}</span>` : ""}${two || !predicted ? estimatedHead : ""}</div>
+    ${fold}<ol class="stops${dest >= 0 ? " tracked-leg" : ""}" style="--line-color:${dest >= 0 ? esc(lineColor) : "var(--accent)"}">${rows}</ol>
+  </div>`;
+  return rrSection("stops", T("Stops"), earlier ? null : t.stops.length, board + (WEATHER && dest >= 0 ? `<p class="history-note">${WEATHER_CREDIT}</p>` : ""));
 }
 
 // The train's number flips into its plate character by character, like a
@@ -4301,9 +4758,69 @@ function consistSection(t) {
   const open = state.car?.id === t.id ? state.car.i : null;
   let strip = consistHtml(c, a.color, `tsc_${idToken(t.id)}`);
   if (open != null) strip = strip.replace(`data-car="${open}" `, `data-car="${open}" aria-pressed="true" `);
+  const count = c.cars.length;
+  const caption = `<div class="consist-caption">
+    <button type="button" class="hero-link" data-consist-info aria-expanded="${open != null}">
+      ${c.typical ? T("Typical") : T("Reported")} · ${Tn(count, "{n} car", "{n} cars")}
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="consist-index">
+      <div aria-hidden="true">${"<i></i>".repeat(count)}</div>
+      <input type="range" min="0" value="0" aria-label="${T("Scroll through train cars")}">
+    </div>
+  </div>`;
   return `<div class="consist">
     <div class="consist-strip${open != null ? " has-open" : ""}">${strip}</div>
+    ${caption}
     ${open != null ? modelCard(t, c, open) : ""}</div>`;
+}
+
+// A segment stands for one car. Use the actual edges, since locomotives,
+// coaches and short power modules have different lengths.
+function bindConsistIndicator(strip) {
+  const index = strip.parentElement.querySelector(".consist-index");
+  const slider = index.querySelector("input");
+  const marks = index.querySelectorAll("i");
+  const cars = [...strip.children];
+  function update() {
+    const left = strip.scrollLeft, width = strip.clientWidth;
+    const max = strip.scrollWidth - width;
+    slider.hidden = max <= 0;
+    slider.max = String(max);
+    slider.value = String(left);
+    let first = 0, last = 0;
+    cars.forEach((car, i) => {
+      const x = car.offsetLeft - left, w = car.offsetWidth;
+      const start = Math.max(0, -x), end = Math.min(w, width - x);
+      if (end > start) {
+        if (!first) first = i + 1;
+        last = i + 1;
+      }
+      marks[i].style.setProperty("--visible", end > start ? `inset(0 ${100 - end / w * 100}% 0 ${start / w * 100}%)` : "inset(50%)");
+    });
+    slider.setAttribute("aria-valuetext", T("Cars {first}–{last} of {n}", { first, last, n: cars.length }));
+  }
+  slider.addEventListener("input", () => { strip.scrollLeft = slider.valueAsNumber; });
+  strip.addEventListener("scroll", update, { passive: true });
+  new ResizeObserver(update).observe(strip);
+  update();
+
+  // Touch and trackpads scroll natively. A mouse can drag the drawing,
+  // without also opening the car under the pointer on release.
+  let drag = null;
+  strip.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button === 0) drag = { x: e.clientX, left: strip.scrollLeft };
+  });
+  strip.addEventListener("pointermove", (e) => {
+    if (!drag || !(e.buttons & 1)) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) < 4 && !strip.hasPointerCapture(e.pointerId)) return;
+    strip.setPointerCapture(e.pointerId);
+    strip.scrollLeft = drag.left - dx;
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    strip.addEventListener(type, () => { drag = null; });
+  }
 }
 
 // What a train has on board, read from its cars: a dining car, a café,
@@ -4336,7 +4853,7 @@ function onBoard(c) {
   if (!has.length) return "";
   const title = T(c.typical ? "Usually on board" : "On board");
   return `<section class="on-board" aria-label="${title}">
-    <h3 class="on-board-title">${title}</h3>
+    <h3 class="section-title">${title}</h3>
     <ul class="chips">${has.map(([id, label]) => `<li class="amenity"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${AMENITY_ICON[id]}</svg><span>${T(label)}</span></li>`).join("")}</ul>
   </section>`;
 }
@@ -4432,50 +4949,15 @@ function usualDelay(agency, number, key) {
   if (!vals || vals.length < DELAY_MIN_TRIPS) return null;
   return { median: Math.round(weightedMedian(vals.map((v) => [v, 1]))), within: vals.filter((d) => d <= ON_TIME_MIN).length, n: vals.length };
 }
-// The one time each stop shows: { key -> { at, sched, late, guessed } }. The
-// railroad's, until past trips say the train will be there at a time five
-// minutes or more from it; from there on the likely ones, so the times down
-// the list never go backwards. Never the next stop's: that's the railroad's.
-function shownTimes(t) {
-  const likely = likelyDelays(t), out = new Map();
-  let guessing = false, last = -Infinity, first = true;
-  for (const s of t.stops || []) {
-    let at = Date.parse(s.time), guessed = false;
-    const sched = Date.parse(s.scheduled), guess = s.status === "past" || first ? null : likely?.get(s.key);
-    if (s.status !== "past") first = false;
-    if (guess && Number.isFinite(sched)) {
-      // Early only at the last stop: no train leaves the others before its time.
-      const there = sched + (guess.min >= LATE_MIN || s === t.stops[t.stops.length - 1] ? guess.min : 0) * 60000;
-      guessing ||= Math.abs(there - at) >= LATE_MIN * 60000;
-      const then = Math.max(there, last);
-      if (guessing && Math.abs(then - at) >= 60000) { at = then; guessed = true; }
-    }
-    if (at > last) last = at;
-    const late = Math.round((at - sched) / 60000);
-    out.set(s.key, { at, sched, late: Number.isFinite(late) ? late : null, guessed });
-  }
-  return out;
+// A stop's estimated time: the timetable's, and the minutes late the train is
+// likely to be. It may reach its last stop early, but doesn't leave one early.
+function estimatedAt(s, min, last) {
+  const sched = Date.parse(s.scheduled || s.time);
+  return Number.isFinite(sched) ? new Date(sched + (last ? min : Math.max(0, min)) * 60000).toISOString() : null;
 }
-const guessTitle = (s) => T("From this train's past trips. The railroad says {time}.", { time: fmtTime(s.time, s.tz) });
 // now: how late it is, where that's said beside it. Late now and on time
 // there reads as a contradiction unless it says the train makes it up.
-const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("likely back on time") : T("likely on time")) : T("likely {late}", { late: lateText(min).text.toLowerCase() }));
-// The stop a train's guess is about: the one it's tracked to, else its last.
-const guessStop = (t) => {
-  const rec = state.tracked.find((r) => r.id === t.id);
-  return (rec?.stopKey && t.stops?.find((s) => s.key === rec.stopKey)) || t.stops?.[t.stops.length - 1] || null;
-};
-// Under the stops: what "~" and "Likely" go by.
-function likelyNote(t) {
-  const stop = guessStop(t), guess = stop?.status !== "past" && likelyDelays(t)?.get(stop?.key);
-  const guessed = [...shownTimes(t).values()].some((x) => x.guessed);
-  if (!guess && !guessed) return "";
-  const u = guess?.usual && usualDelay(t.agency, t.number, stop.key);
-  const parts = [guessed ? T("~ is our estimate from this train's past trips.") : "",
-    u ? `${stop.name}: ${T("within {n} min on {k} of {m} trips", { n: ON_TIME_MIN, k: u.within, m: u.n })}.`
-      : guess ? T("“Likely” goes by {n} past trips.", { n: guess.n }) : ""];
-  return `<p class="likely-note">${esc(parts.filter(Boolean).join(" "))}</p>`;
-}
+const likelyText = (min, now = null) => (lateText(min).cls === "good" ? (now != null && lateText(now).cls === "warn" ? T("estimated back on time") : T("estimated on time")) : T("estimated {late}", { late: lateText(min).text.toLowerCase() }));
 
 const HISTORY_DAYS = 14;
 const ON_TIME_MIN = 10;
@@ -4489,29 +4971,30 @@ function historySection(t) {
   const onTime = list.filter((r) => r.delay <= ON_TIME_MIN).length;
   const dayLabel = (day) => dateFormat({ month: "short", day: "numeric" }).format(new Date(`${day}T12:00:00`));
   // Bars to one scale (at least an hour tall, so a quiet fortnight looks quiet).
-  const W = 300, H = 92, top = 8, base = 72, max = Math.max(60, ...late);
+  // The 10 minute mark is named in a margin at the right, clear of the bars.
+  const W = 338, H = 92, plot = W - 40, top = 8, base = 72, max = Math.max(60, ...late);
   const y = (min) => base - ((base - top) * Math.min(min, max)) / max;
-  const slot = W / list.length, bw = Math.max(4, Math.min(16, slot * 0.66));
+  const slot = plot / list.length, bw = Math.max(4, Math.min(16, slot * 0.66));
   const color = (d) => `var(--${d <= ON_TIME_MIN ? "good" : d <= 30 ? "warn" : "bad"})`;
   const bars = list.map((r, i) => {
     const d = Math.max(0, r.delay), h = Math.max(1.5, base - y(d));
     return `<rect x="${(i * slot + (slot - bw) / 2).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="1.5" fill="${color(d)}"><title>${esc(`${dayLabel(r.day)}: ${lateText(r.delay).text}`)}</title></rect>`;
   }).join("");
   const svg = `<svg class="history-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T("How late it reached {place} on each of the last {n} trips", { place: list[list.length - 1].dest, n: list.length }))}">
-    <line x1="0" x2="${W}" y1="${y(ON_TIME_MIN).toFixed(1)}" y2="${y(ON_TIME_MIN).toFixed(1)}" class="hc-mark"/>
-    <text x="${W}" y="${(y(ON_TIME_MIN) - 3).toFixed(1)}" text-anchor="end" class="hc-label">${esc(T("{n} min", { n: ON_TIME_MIN }))}</text>
-    <line x1="0" x2="${W}" y1="${base}" y2="${base}" class="hc-base"/>
+    <line x1="0" x2="${plot}" y1="${y(ON_TIME_MIN).toFixed(1)}" y2="${y(ON_TIME_MIN).toFixed(1)}" class="hc-mark"/>
+    <text x="${W}" y="${(y(ON_TIME_MIN) + 3).toFixed(1)}" text-anchor="end" class="hc-label">${esc(T("{n} min", { n: ON_TIME_MIN }))}</text>
+    <line x1="0" x2="${plot}" y1="${base}" y2="${base}" class="hc-base"/>
     ${bars}
     <text x="0" y="${H - 4}" class="hc-label">${esc(dayLabel(list[0].day))}</text>
-    <text x="${W}" y="${H - 4}" text-anchor="end" class="hc-label">${esc(dayLabel(list[list.length - 1].day))}</text>
+    <text x="${plot}" y="${H - 4}" text-anchor="end" class="hc-label">${esc(dayLabel(list[list.length - 1].day))}</text>
   </svg>`;
   const tiles = `<div class="rr-stats">
     ${statTile(`${onTime}/${list.length}`, T("within {n} min", { n: ON_TIME_MIN }), onTime >= list.length * 0.8 ? "good" : "warn")}
     ${statTile(median, T("median min late"))}
     ${statTile(Math.max(0, worst.delay), T("worst, {day}", { day: dayLabel(worst.day) }), worst.delay > 30 ? "bad" : worst.delay > ON_TIME_MIN ? "warn" : "good")}
   </div>`;
-  return rrSection("history", T("Track record"), null, `${tiles}${svg}
-    <p class="estimate-note">${esc(T("How late it reached {place} on its last {n} trips, as recorded by Trainsheet.", { place: list[list.length - 1].dest, n: list.length }))}</p>`);
+  return rrSection("history", T("Track record"), null, `<div class="history">${tiles}${svg}
+    <p class="history-note">${esc(T("How late it reached {place} on its last {n} trips, as recorded by Trainsheet.", { place: list[list.length - 1].dest, n: list.length }))}</p></div>`);
 }
 
 // ---------- Train models ----------
@@ -4535,6 +5018,7 @@ function modelOf(c, i) {
 // A plug-in railroad's cars come in their own file (consist.js): once in,
 // the train or railroad showing redraws with them.
 onCars(() => {
+  map.triggerRepaint(); // trains drawn car by car (trainCars)
   if (state.selected || state.railroad) renderDetail();
   if (state.tab === "history") renderAgencies(); // the train ridden most, drawn
 });
@@ -4577,19 +5061,21 @@ function renderModelPage(t, el) {
   const a = AGENCIES[t.agency];
   const width = Math.min(560, Math.max(240, el.clientWidth - 8));
   const why = !c.typical ? ""
-    : c.reported ? T("{rr}’s feed names one car, {number} ({name}); the rest is what typically runs on this line.", { rr: a.short, number: c.reported.number, name: c.reported.name })
-    : T("{rr} doesn’t report this train’s cars; this is what typically runs on this route.", { rr: a.short });
+    : c.reported ? rrText(t.agency, "rr", "{rr}’s feed names one car, {number} ({name}); the rest is what typically runs on this line.", { number: c.reported.number, name: c.reported.name })
+    : rrText(t.agency, "rr", "{rr} doesn’t report this train’s cars; this is what typically runs on this route.");
   const source = m?.source ? (() => { try { const h = new URL(m.source).hostname.replace(/^www\./, ""); return /wikipedia/.test(h) ? "Wikipedia" : h; } catch { return T("Source"); } })() : null;
   el.innerHTML = `
-    <button type="button" class="link-btn back-link" data-model-back>‹ ${esc(t.backLabel || (t.number ? T("Train {n}", { n: t.number }) : trainTitle(t)))}</button>
-    <div class="model-page">
-      <div class="model-art">${carSvg(c, i, a.color, width, "tsc_m")}</div>
+    <div class="hero train-hero plain-hero model-hero">
+      <button type="button" class="link-btn back-link" data-model-back>‹ ${esc(t.backLabel || (t.number ? T("Train {n}", { n: t.number }) : trainTitle(t)))}</button>
       <h2>${esc(m?.model || car.type?.name || T("This car"))}</h2>
       <p class="model-sub">${esc([m?.type, m?.builder].filter(Boolean).join(" · ") || car.type?.name || "")}${car.number && !t.fleet ? ` · ${T("No.")} ${esc(car.number)}` : ""}</p>
+      <div class="model-art">${carSvg(c, i, a.color, width, "tsc_m")}</div>
+    </div>
+    <div class="model-page">
       ${m ? `<dl class="facts wide">${facts(m, ["built", "fleet", "topSpeedMph", "powerHp", "seats", "lengthFt"], unitsOf(t.agency))}</dl>` : ""}
       ${m?.about ? `<p class="model-about">${esc(m.about)}</p>` : ""}
       ${source ? `<p class="model-source">${T("Source:")} <a href="${esc(m.source)}" target="_blank" rel="noopener">${esc(source)}</a></p>` : ""}
-      ${c.typical && !t.fleet ? `<div class="model-note"><strong>${T("Car count and type may not be accurate.")}</strong> ${esc(why)}${c.summary ? ` ${esc(T("Typical for this route: {summary}.", { summary: c.summary }))}` : ""}</div>` : ""}
+      ${c.typical && !t.fleet ? `<div class="model-note"><strong>${T("Car count and type may not be accurate.")}</strong> ${why}${c.summary ? ` ${esc(T("Typical for this route: {summary}.", { summary: c.summary }))}` : ""}</div>` : ""}
     </div>`;
 }
 
@@ -4624,23 +5110,41 @@ function statusLabel(text) {
   return T(text);
 }
 
-// A station's next train: its plate, where it's going, the track as a
-// platform-sign badge, and a countdown tile (the clock time beneath).
-function departureRow({ id, color, badge, title, operator, sub, time, tz, status, statusCls, inferred, track, likely }) {
-  const min = time ? Math.round((time - Date.now()) / 60000) : null;
-  const clock = time ? fmtTime(new Date(time).toISOString(), tz) : "";
-  const big = min == null ? "—" : min <= 0 ? T("Now") : min < 60 ? `${min}<small>min</small>` : esc(clock);
-  const small = min == null ? "" : min < 60 ? clock : T("in {time}", { time: fmtIn(time) });
-  const statusHtml = status ? `<span class="status-t ${statusCls}${inferred ? " inferred" : ""}"${inferred ? ` title="${INFERRED_TITLE}"` : ""}>${esc(status)}</span>` : "";
-  const platform = track ? `<span class="trk">${esc(T("Track {n}", { n: track }))}</span>`
-    : likely ? `<span class="trk likely" title="${esc(likely.title)}" aria-label="${esc(likely.title)}">${esc(T("Track {n}", { n: likely.tracks.join("/") }))}</span>` : "";
-  const inner = `<span class="what"><span class="title">${escTitle(title)}</span>
-      <span class="dep-meta">${plate(badge, color, "xs")}${operator && operator !== badge ? `<span>${esc(operator)}</span>` : ""}${platform}${statusHtml}
-        ${sub ? `<span class="dep-line" title="${esc(sub)}">${esc(sub)}</span>` : ""}</span></span>
-    <span class="cd${statusCls === "warn" || statusCls === "bad" ? ` ${statusCls}` : ""}${min >= 60 ? " far" : ""}"><strong>${big}</strong>${small ? `<span>${esc(small)}</span>` : ""}</span>`;
-  return id
-    ? `<button class="dep" data-select="${esc(id)}">${inner}</button>`
-    : `<div class="dep">${inner}</div>`;
+// The board uses the same clock, track and delay conventions as train pages.
+// A missing time (a feed that only gives the next stop) stays unknown.
+function departureRow(st, row, arrivals) {
+  const { train, agency, number, title, sub, time, tz, status, statusCls, inferred, track, likely } = row;
+  const a = AGENCIES[agency], open = train && state.stationBoard.open === train.id;
+  const due = !time ? "" : time <= Date.now() + 30000 ? T("Now") : T("in {time}", { time: fmtIn(time) });
+  const showStatus = status && (status !== T("On time") || !due);
+  const note = showStatus ? `<span class="status-t ${statusCls}${inferred ? " inferred" : ""}"${inferred ? ` title="${esc(INFERRED_TITLE)}"` : ""}>${esc(status)}</span>` : esc(due);
+  const platform = track ? `<b aria-label="${esc(T("Track {n}", { n: track }))}">${esc(track)}</b>`
+    : likely ? `<b class="usual" title="${esc(likely.title)}">${esc(likely.tracks.join("/"))}</b>${T("Usual")}` : "—";
+  const meta = [a.short || a.name, number].filter(Boolean).join(" ");
+  const inner = `<span class="when"><strong>${esc(fmtTime(time, tz || st.tz) || "—")}</strong><span>${note}</span></span>
+    <span class="what"><span class="title">${escTitle(title)}</span>
+      <span class="dep-meta"><i style="background:${a.color}"></i>${esc(meta)}${sub && (arrivals || !train) ? " · " + esc(sub) : ""}</span></span>
+    <span class="dep-track">${platform}</span>`;
+  if (!train) return `<div class="dep">${inner}</div>`;
+  return `<div class="board-entry"><button type="button" class="dep" data-board-train="${esc(train.id)}" aria-expanded="${open}">${inner}</button>
+    ${open ? boardPreview(st, row, arrivals) : ""}</div>`;
+}
+
+// The selected station, the adjacent stop and the far end, in travel order.
+// Some feeds have no itinerary. Those still have a train page and tracking.
+function boardPreview(st, { train: t, time, likely }, arrivals) {
+  const stops = t.stops || [], here = stops.findIndex((s) => st.keys.has(s.key));
+  const indices = arrivals ? [0, here - 1, here] : [here, here + 1, stops.length - 1];
+  const points = here < 0 ? [] : [...new Set(indices)].filter((i) => stops[i]);
+  const path = points.length < 2 ? "" : `<div class="board-path" style="--c:${AGENCIES[t.agency].color}">${points.map((i) => {
+    const s = stops[i], at = i === here ? time : (arrivals ? s.dep : s.arr) || s.time;
+    return `<span class="${i === here ? "here" : ""}"><strong>${escTitle(i === here ? st.name : s.name)}</strong>${esc(fmtTime(at, s.tz) || "—")}</span>`;
+  }).join("")}</div>`;
+  return `<div class="board-preview">
+      <div>${dots(rrLink(t.agency, undefined, { own: true }), esc(t.route))}</div>
+      ${likely ? `<p>${esc(likely.title)}</p>` : ""}${path}
+      <div class="board-actions"><button type="button" class="btn small" data-select="${esc(t.id)}">${T("Train details")} ›</button>${trackButton(t)}</div>
+    </div>`;
 }
 
 const WHEELCHAIR_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="4" r="2" fill="currentColor"/><path d="M10 7.5v6h5.5l2.5 5.5M10 10.5h5M7.8 11.3a5.5 5.5 0 1 0 7.7 6.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -4649,11 +5153,13 @@ const WHEELCHAIR_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" aria-hi
 const clockIn = (ms, tz) => {
   try { return dateFormat({ ...clockOptions(), timeZone: tz }).format(new Date(ms)); } catch { return ""; }
 };
-// The station's local time, when it isn't what the page's times are shown in.
-function localTimeNote(st) {
-  if (!st.tz || state.timeZone === "station") return "";
-  const now = Date.now(), shown = clockIn(now, state.timeZone || undefined), there = clockIn(now, st.tz);
-  return there && there !== shown ? T("Local time {time}", { time: there }) : "";
+// Name the clock zone, especially when a remote station and the reader
+// disagree. The times on the board follow the user's Settings.
+function boardClock(st) {
+  const timeZone = state.timeZone === "station" ? st.tz : undefined;
+  try {
+    return dateFormat({ ...clockOptions(), timeZone: timeZone || undefined, timeZoneName: "short" }).format(new Date());
+  } catch { return fmtTime(Date.now(), st.tz); }
 }
 
 function renderStation() {
@@ -4675,40 +5181,66 @@ function renderStation() {
     const t = p.trainId && state.trains.get(p.trainId);
     if (t) listed.add(t.id);
     rows.push({
-      sort: time,
-      html: departureRow({
-        id: t?.id, color: AGENCIES.mbta.color, badge: p.number || "MBTA",
-        operator: AGENCIES.mbta.short,
-        title: arrivals && t?.origin ? t.origin : p.headsign || p.route,
-        sub: p.route, time, tz: p.tz, status: p.status || "", statusCls: "neutral", track: p.track,
-      }),
+      train: t, agency: "mbta", number: p.number, time, tz: p.tz, track: p.track,
+      title: arrivals ? t?.origin || p.route : p.headsign || p.route,
+      sub: arrivals ? t && whereNow(t, st) : p.route, status: p.status, statusCls: "neutral",
     });
   }
   for (const d of trainsDue(st, trains)) {
     if (listed.has(d.train.id) || (state.predictions && d.train.agency === "mbta")) continue;
     if (arrivals ? d.originates : d.terminates) continue;
     listed.add(d.train.id);
-    const t = d.train, a = AGENCIES[t.agency];
+    const t = d.train;
     const time = (arrivals ? d.arr : d.dep) ?? d.time;
     const late = d.here ? { text: T("At station"), cls: "good" } : lateText(d.lateMin);
     const track = d.track || (t.agency === "njt" && extras?.tracks?.get(String(t.number))) || null;
     const likely = track ? null : usualTrack(st, t);
     rows.push({
-      sort: time ?? Date.now(),
-      likely: Boolean(likely),
-      html: departureRow({
-        id: t.id, color: a.color, badge: t.number || a.short,
-        title: (arrivals ? t.origin : t.destination) || trainTitle(t), operator: a.short,
-        // Arrivals say where the train is now, for whoever's meeting it.
-        sub: arrivals ? (!d.here && whereNow(t, st)) : t.route,
-        time, tz: d.tz, status: late.text, statusCls: late.cls, inferred: Boolean(t.inferred) && !d.here,
-        track, likely,
-      }),
+      train: t, agency: t.agency, number: t.number, time, tz: d.tz, track, likely,
+      title: (arrivals ? t.origin : t.destination) || trainTitle(t),
+      sub: arrivals && !d.here && whereNow(t, st),
+      status: late.text, statusCls: late.cls, inferred: Boolean(t.inferred) && !d.here,
     });
   }
-  rows.sort((x, y) => x.sort - y.sort);
+  const now = Date.now();
+  rows.sort((x, y) => (x.time ?? now) - (y.time ?? now));
+  const info = state.stationBoard.info;
+  const outHere = unservedHere(st);
+  const there = st.tz && state.timeZone !== "station" && clockIn(now, st.tz);
+  const local = there && there !== clockIn(now, undefined) ? T("Local time {time}", { time: there }) : "";
+  const access = st.access === 1 ? `<span class="access yes">${WHEELCHAIR_ICON}${T("Step-free access")}</span>`
+    : st.access === 0 ? `<span class="access no">${WHEELCHAIR_ICON}${T("Not step-free")}</span>` : "";
 
-  const loading = (st.agencies.includes("mbta") && state.predictions === null) || st.agencies.some(isLoading);
+  const liftsOut = extras?.lifts?.lifts.some((l) => l.out);
+  const liftsHtml = liftsSection(extras?.lifts);
+  const hero = `<div class="hero station-hero" data-bar-sub="${esc(st.place || "")}">
+      <div class="station-title"><h2><svg viewBox="4 2 16 19" role="img" aria-label="${T("Station")}"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg><span>${esc(st.name)}</span></h2>
+        <button type="button" class="board-info" data-board-info aria-pressed="${info}" aria-label="${T("Station information")}">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            ${info ? '<path d="M6 6l12 12M18 6 6 18"/>' : '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/>'}</svg>
+        </button></div>
+      <p class="station-facts"><span>${dots(esc(boardClock(st)), esc(local), st.place !== st.name && esc(st.place))}</span>${access}</p>
+      ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
+        <span><strong>${rrText(d.agency, "railroad", "No {railroad} trains here right now")}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
+      ${worksNote(st)}
+    </div>`;
+  const active = document.activeElement;
+  const focused = active?.closest(".station-board, .station-hero") && active;
+  renderParts(el, `station:${st.id}`, [hero,
+    liftsOut ? liftsHtml : "",
+    noticesBlock(extras?.notices || [], null, T("Station notices")),
+    nextTrainsSection(st, rows, arrivals),
+    info ? rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${stationRailroads(st, outHere)}</ul>`) : "",
+    info ? atStation(st, extras) : "",
+    info && !liftsOut ? liftsHtml : ""]);
+  // Live refreshes replace the board when times change. Keep keyboard focus.
+  if (focused && !focused.isConnected) {
+    const key = Object.keys(focused.dataset)[0];
+    if (key) [...el.querySelectorAll("button")].find((b) => b.dataset[key] === focused.dataset[key])?.focus({ preventScroll: true });
+  }
+}
+
+function stationRailroads(st, outHere) {
   // Served by: each railroad (opening its page), its lines folded under it
   // (each opening the line's page). Lines come from its timetables and the
   // routes of trains stopping here (Amtrak's, whose stations name no lines);
@@ -4725,8 +5257,7 @@ function renderStation() {
   const lineRow = (l) => {
     return `<li><button type="button" class="rr-line" data-open-line="${esc(l.name)}" data-line-railroad="${l.agency}"><span class="served-name">${lineMark(l.agency, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : T("none running")} ›</span></button></li>`;
   };
-  const outHere = unservedHere(st);
-  const servedBy = st.members.map((m) => {
+  return st.members.map((m) => {
     const a = AGENCIES[m.agency];
     const out = outHere.some((d) => d.agency === m.agency);
     const lines = [...onLines.values()].filter((l) => l.agency === m.agency).sort((x, y) => y.running - x.running || x.name.localeCompare(y.name));
@@ -4736,38 +5267,27 @@ function renderStation() {
     const name = `<span class="country-swatch" style="background:${a.color}"></span><span><strong>${esc(a.name)}</strong>${sub || out ? `<br><span class="sub">${out ? `<span class="sb-out">${T("No trains right now")}</span>${sub ? " · " : ""}` : ""}${esc(sub)}</span>` : ""}</span>`;
     return `<li class="sb${open ? " open" : ""}">
       <div class="sb-row">
-        ${lines.length
-          ? `<button type="button" class="sb-toggle" data-served-toggle="${m.agency}" aria-expanded="${open}">${name}<svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
-          : `<button type="button" class="sb-toggle" data-railroad="${m.agency}">${name}<span class="sb-go">›</span></button>`}
+        <button type="button" class="sb-toggle" data-railroad="${m.agency}">${name}${lines.length ? "" : '<span class="sb-go">›</span>'}</button>
+        ${lines.length ? `<button type="button" class="sb-fold" data-served-toggle="${m.agency}" aria-expanded="${open}" aria-label="${esc(`${a.name}: ${T("Lines")}`)}" title="${esc(T("Lines"))}"><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}
       </div>
       ${open ? `<ul class="sb-lines">${lines.map(lineRow).join("")}</ul>` : ""}
     </li>`;
   }).join("");
-  const local = localTimeNote(st);
-  const access = st.access === 1 ? `<span class="access yes">${WHEELCHAIR_ICON}${T("Step-free access")}</span>`
-    : st.access === 0 ? `<span class="access no">${WHEELCHAIR_ICON}${T("Not step-free")}</span>` : "";
+}
 
-  const liftsOut = extras?.lifts?.lifts.some((l) => l.out);
-  const liftsHtml = liftsSection(extras?.lifts);
-  const hero = `<div class="hero station-hero">
-      <div class="agency-name" style="color:var(--muted)">
-        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2c4 0 8 .5 8 4v9.5a3.5 3.5 0 0 1-3.5 3.5l1.5 1.5v.5h-2l-2-2h-4l-2 2H6v-.5L7.5 19A3.5 3.5 0 0 1 4 15.5V6c0-3.5 4-4 8-4Zm0 2c-3.5 0-5.5.5-6 1.5V10h12V5.5C17.5 4.5 15.5 4 12 4ZM7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm9 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/></svg>
-        ${T("Station")}${st.place ? ` · ${esc(st.place)}` : ""}
-      </div>
-      <div class="station-title"><h2>${esc(st.name)}</h2>
-        ${local || access ? `<p class="station-facts">${local ? `<span>${esc(local)}</span>` : ""}${access}</p>` : ""}</div>
-      ${outHere.map((d) => `<div class="oos-note" style="--c:${AGENCIES[d.agency].color}">${d.buses ? BUS_ICON : NO_SERVICE_ICON}
-        <span><strong>${esc(T("No {railroad} trains here right now", { railroad: AGENCIES[d.agency].short }))}</strong><span>${esc(d.header)}</span></span></div>`).join("")}
-      ${worksAt(st).map((w) => `<button type="button" class="oos-note work-note" data-work="${esc(w.id)}">${CONE_ICON}
-        <span><strong>${esc(T(workPlaces.get(w.id)?.kind === "station" ? "Construction here, trains running" : "Construction on this stretch, trains running"))}</strong><span>${esc(w.header)}</span></span><span class="sb-go" aria-hidden="true">›</span></button>`).join("")}
-    </div>`;
-  renderParts(el, `station:${st.id}`, [hero,
-    liftsOut ? liftsHtml : "",
-    nextTrainsSection(rows, arrivals, loading),
-    noticesBlock(extras?.notices || [], null, T("Station notices")),
-    rrSection("served", T("Served by"), st.members.length, `<ul class="served-by">${servedBy}</ul>`),
-    atStation(st, extras),
-    liftsOut ? "" : liftsHtml]);
+// Construction at a station: one piece is a note that opens its page; more
+// are one line with their count, which unfolds to a row for each.
+function worksNote(st) {
+  const here = worksAt(st);
+  if (!here.length) return "";
+  const title = esc(T(here.some((w) => workPlaces.get(w.id)?.kind === "station") ? "Construction here, trains running" : "Construction on this stretch, trains running"));
+  const go = '<span class="sb-go" aria-hidden="true">›</span>';
+  if (here.length === 1) return `<button type="button" class="oos-note work-note" data-work="${esc(here[0].id)}">${CONE_ICON}
+        <span><strong>${title}</strong><span>${esc(here[0].header)}</span></span>${go}</button>`;
+  const open = state.worksOpen === st.id;
+  return `<div class="works${open ? " open" : ""}"><button type="button" class="oos-note work-note works-toggle" data-works-toggle aria-expanded="${open}">${CONE_ICON}
+        <span><strong>${title}</strong></span><span class="rr-count">${here.length}</span><svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      ${open ? `<ul>${here.map((w) => `<li><button type="button" class="works-row" data-work="${esc(w.id)}"><span>${esc(w.header)}</span>${go}</button></li>`).join("")}</ul>` : ""}</div>`;
 }
 
 // Where an arriving train is now: standing at a station, or its next stop.
@@ -5201,13 +5721,13 @@ function frameBounds(b, maxZoom) {
 
 // A page section under a heading that folds it away (with its count, so a
 // folded section still says something).
-function rrSection(key, title, count, body) {
+function rrSection(key, title, count, body, aside = "") {
   const open = !state.rrCollapsed.has(key);
   return `<section class="rr-sec${open ? "" : " collapsed"}">
-    <h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="${key}" aria-expanded="${open}">
+    ${aside ? `<div class="deps-head">` : ""}<h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="${key}" aria-expanded="${open}">
       ${esc(title)}${count == null ? "" : ` <span class="rr-count">${count}</span>`}
       <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button></h3>
+    </button></h3>${aside ? `${open ? aside : ""}</div>` : ""}
     ${open ? body : ""}
   </section>`;
 }
@@ -5246,13 +5766,25 @@ function equipmentList(id, lineNames, trains, roster) {
   const html = [...kinds.keys()].sort((x, y) => rank(x) - rank(y)).map((k) => {
     const { route, number, trainId, i, c } = kinds.get(k);
     const m = modelOf(c, i), car = c.cars[i];
-    const sub = [m?.type, m?.fleet].filter(Boolean).join(" · ");
+    name = m?.model || car.type?.name || T("Car");
     return `<button class="rr-car" data-fleet-car data-route="${esc(route || "")}" data-number="${esc(number || "")}" data-train="${esc(trainId || "")}" data-i="${i}">
       ${carSvg(c, i, a.color, 128, `tsc_f${idToken(k)}`)}
-      <span><span class="title">${esc(m?.model || car.type?.name || T("Car"))}</span>${sub ? `<br><span class="sub">${esc(sub)}</span>` : ""}</span>
+      <span class="title" title="${esc(name)}">${esc(name)}</span>${m?.type ? `<span class="sub">${esc(m.type)}</span>` : ""}
     </button>`;
   }).join("");
   return { html, count: kinds.size };
+}
+
+// How a railroad's trains are doing, in a line: "11 trains running, all on
+// time" or "11 trains running, 2 late". Late is what each train's own status
+// calls late; a feed that reports no delays gets the count alone.
+function trainsLine(trains, loading) {
+  if (loading) return `<p class="rr-now" aria-busy="true"><span class="sk" aria-label="${T("Loading")}"></span></p>`;
+  const n = trains.length, known = trains.filter((t) => t.delayMin != null);
+  const late = known.filter((t) => t.delayMin >= LATE_MIN).length;
+  const how = late ? (n === 1 ? T("late") : T("{n} late", { n: late }))
+    : !known.length ? "" : n === 1 ? T("on time") : known.length === n ? T("all on time") : T("{n} on time", { n: known.length });
+  return `<p class="rr-now${late ? " warn" : how ? " good" : ""}"><strong>${n ? Tn(n, "{n} train running", "{n} trains running") : T("No trains running")}</strong>${how ? `, ${how}` : ""}</p>`;
 }
 
 const statTile = (n, label, cls = "") => `<div class="rr-stat ${cls}"><strong>${n}</strong><span>${label}</span></div>`;
@@ -5298,14 +5830,12 @@ function runningList(a, trains, loading = false) {
       : `<p class="empty">${esc(T("None of its trains are running right now."))}</p>`}</div>`;
 }
 
-// A line's stations joined by a line in its color, like a train's stops.
-function lineDiagram(id, list, color) {
-  const a = AGENCIES[id];
-  return `<ol class="stops line-stops" style="--line-color:${color}">${list.map((st) => {
-    const d = st.members.find((m) => m.agency === id)?.daily;
-    return `<li class="link" data-station="${esc(st.id)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: st.name }))}">
-      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span><span class="time">${d ? esc(T("{n} a weekday", { n: d })) : ""}</span></li>`;
-  }).join("")}</ol>`;
+// A line's stations, on the same board as a train's stops.
+function lineBoard(list) {
+  return `<div class="stops-scroll train-board no-times">
+    <ol class="stops">${list.map((st) => `<li class="link" data-station="${esc(st.id)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: st.name }))}">
+      <span class="stop-dot" aria-hidden="true"></span><span>${esc(st.name)}</span></li>`).join("")}</ol>
+  </div>`;
 }
 
 function renderRailroad() {
@@ -5352,18 +5882,22 @@ function renderRailroad() {
   const hero = `<div class="hero rr-hero">
       ${railroadTile(id, a.color, a.short)}
       <div class="rr-hero-text">
-        <div class="agency-name" style="--agency:${a.color}">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</div>
         <h2>${esc(a.name)}</h2>
-        <p class="station-facts"><span>${esc(source)}${esc(updated)}</span></p>
+        <p class="agency-name">${T(a.kind === "intercity" ? "Intercity" : "Commuter rail")} · ${esc(T(a.region))}</p>
       </div>
     </div>`;
+  const quiet = !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "";
+  const all = state.fleetAll === id;
+  const shelf = pageKeys.get(el) === `railroad:${id}` ? el.querySelector(".rr-cars") : null, keepShelf = shelf?.scrollLeft || 0;
   renderParts(el, `railroad:${id}`, [hero,
-    !trains.length && avail.ok && status?.status === "ok" ? quietCard(id) : "",
-    trainStats(trains, loading),
+    quiet || trainsLine(trains, loading),
     lineList.length > 1 ? rrSection("lines", T("Lines"), lineList.length,
-      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${l.running ? T("{n} running", { n: l.running }) : loading ? "" : T("none running")} ›</span></button></li>`).join("")}</ul>`) : "",
-    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<p class="rr-hint">${T("Choose one to read about it.")}</p><div class="rr-cars">${fleet.html}</div>`) : "",
-    src ? `<p class="estimate-note">${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}</p>` : ""]);
+      `<ul class="rr-lines">${lineList.map((l) => `<li><button type="button" class="rr-line" data-line="${esc(l.name)}"><span class="served-name">${lineMark(id, l.name)}<span>${esc(l.name)}</span></span><span class="sub">${runningCount(l.running)}›</span></button></li>`).join("")}</ul>`) : "",
+    fleet.count ? rrSection("fleet", T("Fleet"), fleet.count, `<div class="rr-cars${all ? " all" : ""}">${fleet.html}</div>`,
+      fleet.count > 2 ? `<button type="button" class="link-btn" data-fleet-all aria-expanded="${all}">${T(all ? "Show less" : "See all")}</button>` : "") : "",
+    `<p class="estimate-note">${esc(source)}${esc(updated)}${src ? `<br>${T("Data:")} ${creditHtml(creditOf(src, avail.timetable))}` : ""}</p>`]);
+  const cars = el.querySelector(".rr-cars");
+  if (cars && cars !== shelf && !all) cars.scrollLeft = keepShelf;
 }
 
 // Quiet hours: nothing of a railroad's is running, so its page says when
@@ -5432,39 +5966,58 @@ function renderLine() {
   // (Not "data-line": that marks a tappable line row.)
   const keepStrip = el.dataset.stripOf === typical.id ? strip?.scrollLeft || 0 : 0;
   el.dataset.stripOf = typical.id;
-  const hero = `<div class="hero">
-      <div class="agency-name" style="--agency:${a.color}"><span class="rr-named">${railroadMark(id)}${esc(a.name)}</span></div>
-      <h2>${escTitle(name)}</h2>
+  const hero = `<div class="hero train-hero plain-hero">
+      <div class="train-id">
+        <button type="button" class="agency-name hero-link" data-railroad="${id}" aria-label="${esc(a.name)}" title="${esc(a.name)}"><span>${railroadMark(id)}${esc(a.short || a.name)}</span></button>
+        <div class="hero-title"><h2>${escTitle(name)}</h2></div>
+      </div>
       ${consistSection(typical)}
     </div>`;
   renderParts(el, `line:${id}|${name}`, [hero, trainStats(trains, loading),
     rrSection("running", T("Running now"), loading ? null : trains.length, runningList(a, trains, loading)),
-    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineDiagram(id, stations, lineColor(id, name))) : ""]);
+    stations.length ? rrSection("line-stations", T("Stations"), stations.length, lineBoard(stations)) : ""]);
   const shown = el.querySelector(".consist-strip");
-  if (shown) shown.scrollLeft = keepStrip;
+  if (shown && shown !== strip) {
+    shown.scrollLeft = keepStrip;
+    bindConsistIndicator(shown);
+  }
 }
 
-// A station's next trains: a folding section whose heading also switches
-// between departures and arrivals.
-function nextTrainsSection(rows, arrivals, loading) {
-  const open = !state.rrCollapsed.has("next");
-  return `<section class="rr-sec station-board${open ? "" : " collapsed"}">
-    <div class="deps-head">
-      <h3 class="section-title"><button type="button" class="notices-toggle" data-rr-section="next" aria-label="${esc(T("Next trains"))}" aria-expanded="${open}">
-        ${open ? "" : T("Next trains")} <span class="rr-count">${Math.min(rows.length, 14)}</span>
-        <svg class="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button></h3>
-      ${open ? `<div class="segmented two" id="station-view" role="group" aria-label="${esc(T("Next trains"))}">
-        <button data-station-view="dep" aria-pressed="${!arrivals}">${T("Departures")}</button>
-        <button data-station-view="arr" aria-pressed="${arrivals}">${T("Arrivals")}</button>
-      </div>` : ""}
-    </div>
-    ${open ? `<div class="deps">
-      ${rows.length ? rows.slice(0, 14).map((r) => r.html).join("")
-        : loading ? skeletonRows() : `<p class="empty">${T(arrivals ? "No live trains are reporting an arrival here right now." : "No live trains are reporting a departure here right now.")}</p>`}
-    </div>
-    <p class="estimate-note">${T("Times are live predictions from each railroad.")}${rows.slice(0, 14).some((r) => r.likely)
-      ? ` ${T("A dashed track isn't posted yet: it's where that train has usually been on recent days.")}` : ""}</p>` : ""}
+const BOARD_SIZE = 6;
+function nextTrainsSection(st, rows, arrivals) {
+  const board = state.stationBoard;
+  const tabs = `<div class="segmented two" id="station-view" role="group" aria-label="${T("Next trains")}">
+      <button data-station-view="dep" aria-pressed="${!board.info && !arrivals}">${T("Departures")}</button>
+      <button data-station-view="arr" aria-pressed="${!board.info && arrivals}">${T("Arrivals")}</button>
+    </div>`;
+  if (board.info) return `<section class="rr-sec station-board">${tabs}</section>`;
+  const filters = st.agencies.length < 2 ? "" : `<div class="board-filters" role="group" aria-label="${T("Railroad")}">
+    ${["", ...st.agencies].map((id) => {
+      const a = AGENCIES[id];
+      return `<button data-board-filter="${esc(id)}" aria-pressed="${board.agency === id}">${a ? `<i style="background:${a.color}"></i>${esc(a.short || a.name)}` : T("All")}</button>`;
+    }).join("")}</div>`;
+  // Filter before paging so a less frequent railroad is always reachable.
+  const matches = board.agency ? rows.filter((r) => r.agency === board.agency) : rows;
+  const last = Math.max(0, Math.ceil(matches.length / BOARD_SIZE) - 1);
+  board.page = Math.min(board.page, last);
+  const start = board.page * BOARD_SIZE, shown = matches.slice(start, start + BOARD_SIZE);
+  const agencies = board.agency ? [board.agency] : st.agencies;
+  const loading = agencies.some((id) => isLoading(id) || (id === "mbta" && state.predictions === null));
+  const empty = loading ? skeletonRows() : `<p class="empty">${T(arrivals ? "No live trains are reporting an arrival here right now." : "No live trains are reporting a departure here right now.")}</p>`;
+  // Use the oldest refresh among the displayed feeds, never a render time.
+  const updated = Math.min(...[...new Set(shown.map((r) => r.agency))].map((id) => {
+    if (id === "mbta" && state.predictions) return state.predictionsAt;
+    const source = SOURCES.find((s) => s.agencies.includes(id));
+    return state.sourceStatus[source?.id]?.at || 0;
+  }));
+  const stamp = updated && Number.isFinite(updated) ? `<span class="board-age${Date.now() - updated > 120000 ? " stale" : ""}">${esc(T("Updated {ago}", { ago: fmtAgo(updated) }))}</span>` : "";
+  return `<section class="rr-sec station-board">${tabs}${filters}
+    ${shown.length ? `<div class="board-labels"><span>${T("Time")}</span><span>${T(arrivals ? "From" : "Destination")}</span><span>${T("Track {n}", { n: "" }).trim()}</span></div>
+    <div class="board-rows">${shown.map((row) => departureRow(st, row, arrivals)).join("")}</div>
+    <div class="board-footer">${stamp}
+      ${board.page ? `<button data-board-page="-1">‹ ${T("Earlier trains")}</button>` : ""}
+      ${board.page < last ? `<button data-board-page="1">${T("Later trains")} ›</button>` : ""}
+    </div>` : empty}
   </section>`;
 }
 
@@ -5480,7 +6033,6 @@ const saveTracked = () => {
   store.set("tt-tracked", state.tracked);
   trackedChanged(); // a tracked train's country shows with it
   account?.trackedChanged(state.tracked); // to the rider's other devices, when signed in
-  rideModeCheck(); // a ride untracked (here or on another device) stops using the rider's location
 };
 
 // The live train for a tracked record, if it's reporting. A feed can reuse a
@@ -5519,8 +6071,9 @@ function checkTracked() {
         rec.eta = Date.parse(stop.time) || rec.eta;
         rec.stopName = stop.name;
       }
+      noteRide(rec, t, stop);
       if (stop && hasArrived(t, stop)) {
-        finishRide(rec, Date.parse(stop.time) || now);
+        finishRide(rec, Math.min(Date.parse(stop.arr || stop.time) || now, now)); // (a stop held at overnight lists when it leaves)
         untrack(rec.id, T("{train} arrived at {place}.", { train: trainLabel(rec), place: stop.name }));
         continue;
       }
@@ -5537,6 +6090,25 @@ function checkTracked() {
   if (changed) saveTracked();
 }
 
+// When a tracked ride's two stops were due, and their tracks, as the train
+// goes: kept with the trip (js/account.js, logRide). A railroad that gives
+// no timetable gives how late the train is, at each stop or (its lateness
+// at a stop only until it has left it) now.
+function noteRide(rec, t, stop) {
+  if (rec.riding === false) return;
+  const note = (end, s, at, sched) => {
+    const was = rec.ride?.[end];
+    const due = Date.parse(sched || "") || (s.lateSec != null && at ? at - s.lateSec * 1000 : null) || (s.status !== "past" && t.delayMin != null && at ? at - t.delayMin * 60000 : null) || was?.due || null;
+    const track = trackOf(s) || was?.track || null;
+    if (due || track) rec.ride = { ...rec.ride, [end]: { due, track } };
+  };
+  const from = rec.fromKey && t.stops?.find((s) => s.key === rec.fromKey);
+  if (from) {
+    rec.departAt = Date.parse(from.dep || from.time) || rec.departAt; // as it's now expected, or as it was
+    note("from", from, rec.departAt, from.schDep || from.scheduled);
+  }
+  if (stop) note("to", stop, Date.parse(stop.arr || stop.time), stop.schArr || stop.scheduled);
+}
 // Tracking a train: to the stop chosen (or its last). A rider who says
 // they're riding it names where they got on (the sheet, or their planned
 // trip); only rides go to their trips, and only once it's clear they took it
@@ -5622,9 +6194,7 @@ function checkRiding() {
       const fix = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       let changed = false;
       for (const rec of open) {
-        // (A ride the rider's location is placing is drawn where they are:
-        // matching it against the feed's position, not that.)
-        const t = trackedTrain(rec), p = t && (t.id === state.rideMode?.trainId ? feedTargetOf(t) : state.display.get(t.id) || targetOf(t));
+        const t = trackedTrain(rec), p = t && (state.display.get(t.id) || targetOf(t));
         if (p && meters(fix, p) < 1500 + Math.min(pos.coords.accuracy || 0, 1000)) {
           rec.confirmed = true;
           changed = true;
@@ -5652,9 +6222,9 @@ const BELL_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="
 function trackButton(t) {
   const rec = state.tracked.find((r) => r.id === t.id);
   if (rec) {
-    return `<button type="button" class="btn small tracking-btn" data-track="${esc(t.id)}">${BELL_ICON}${esc(rec.stopName ? T("Tracking to {to}", { to: rec.stopName }) : T("Tracking"))}</button>${rideModeButton(rec, "btn small")}`;
+    return `<button type="button" class="btn small tracking-btn" data-track="${esc(t.id)}">${BELL_ICON}${esc(rec.stopName ? T("Tracking to {to}", { to: rec.stopName }) : T("Tracking"))}</button>`;
   }
-  return `<button type="button" class="btn primary small track-btn" data-track="${esc(t.id)}">${BELL_ICON}${T("Track this train")}</button>`;
+  return `<button type="button" class="btn primary small track-btn" data-track="${esc(t.id)}">${BELL_ICON}${T("Track")}</button>`;
 }
 
 // The stops still ahead, for the sheet: the one it's at or coming to next,
@@ -5680,7 +6250,7 @@ function offStops(t, fromKey) {
 // for a train already tracked too, so both stops can be changed. Signed in
 // or not, everyone is asked; only a signed-in rider's ride goes to their
 // trips (finishRide).
-function openTrackSheet(t, { riding = null, confirmed = false } = {}) {
+function openTrackSheet(t, { riding = null, confirmed = false, boardingKey = null } = {}) {
   const left = stopsAhead(t);
   const rec = state.tracked.find((r) => r.id === t.id);
   if (!left.length) {
@@ -5694,7 +6264,7 @@ function openTrackSheet(t, { riding = null, confirmed = false } = {}) {
     : planned && left.includes(planned) ? planned.key : left[left.length - 1].key;
   const isRiding = rec ? rec.riding !== false : riding ?? true;
   const board = boardStops(t);
-  const guess = rec?.fromKey || (trip && stopOfTrip(t, trip.from_key, trip.from_name)?.key) || boardingGuess(t)?.key || null;
+  const guess = rec?.fromKey || (trip && stopOfTrip(t, trip.from_key, trip.from_name)?.key) || boardingKey || boardingGuess(t)?.key || null;
   // (A train sitting at its last stop but one has the guess at the end of the list.)
   const from = !isRiding ? null : board.some((s) => s.key === guess) ? guess : board[board.length - 1]?.key || null;
   // A train with nowhere to have got on (one stop listed) has only the second step.
@@ -5780,7 +6350,7 @@ function startFromSheet() {
   if (!rec) return startTracking(t, sh.key, { fromKey: sh.from, riding: sh.riding, confirmed: sh.confirmed });
   const stop = t.stops?.find((s) => s.key === sh.key);
   const from = sh.riding ? t.stops?.find((s) => s.key === sh.from) || boardingGuess(t) : null;
-  Object.assign(rec, { stopKey: stop?.key || null, stopName: stop?.name || null, eta: stop ? Date.parse(stop.time) : null, riding: sh.riding, ...rideFrom(from && from !== stop ? from : null) });
+  Object.assign(rec, { stopKey: stop?.key || null, stopName: stop?.name || null, eta: stop ? Date.parse(stop.time) : null, riding: sh.riding, ride: null, ...rideFrom(from && from !== stop ? from : null) });
   saveTracked();
   checkTracked();
   renderAll();
@@ -5855,10 +6425,10 @@ function renderTracked() {
       warn = `<span class="stale">${T("Not reporting · last seen {ago}", { ago: fmtAgo(rec.lastSeen) })}</span>`;
     }
     const left = trackedLeft(rec, t);
-    const sub = [status, warn].filter(Boolean).join(" · ") || esc(rec.route || AGENCIES[rec.agency]?.name || "");
+    const sub = [status, warn].filter(Boolean).join(" · ") || (rec.route ? esc(rec.route) : rrLink(rec.agency, AGENCIES[rec.agency]?.name || ""));
     return `<div class="tb-row" style="--c:${t?.routeColor || a.color}" role="button" tabindex="0" data-track-open="${esc(rec.id)}"${rec.id === open ? ' aria-current="true"' : ""}>
       ${plate(rec.number || a.short, a.color, "xs")}
-      <span class="tb-main"><span class="tb-where">${where || esc(trainLabel(rec))}</span><span class="tb-sub">${sub}</span>${t ? rideEtaLines(rec, t) + rideModeButton(rec, "tb-loc") : ""}</span>
+      <span class="tb-main"><span class="tb-where">${where || esc(trainLabel(rec))}</span><span class="tb-sub">${sub}</span></span>
       ${left.eta ? `<span class="tb-eta">${left.eta}</span>` : ""}
       <button type="button" class="tc-x" data-untrack="${esc(rec.id)}" aria-label="${esc(T("Stop tracking {train}", { train: trainLabel(rec) }))}" title="${T("Stop tracking")}">×</button>
       ${left.done == null ? "" : `<span class="tb-progress" aria-hidden="true"><span style="width:${(left.done * 100).toFixed(1)}%"></span></span>`}
@@ -6004,341 +6574,6 @@ function answerRideGuess(id, answer) {
   openTrackSheet(t, { riding: true, confirmed: true }); // found by the rider's own location
 }
 
-// ---------- Ride location ----------
-// Riding a tracked train, the rider can let their own location place it:
-// "Use my location" (on the ride's row in the tracking bar, and beside
-// Tracking on its page) watches where they are, moves each fix onto the
-// train's route and draws the train there, with a dot for them, in this
-// browser only. The location is asked for only when they press it. Fixes
-// are held in memory while it's on and forgotten when it stops: never saved
-// in the browser, never added to their trips or account, never sent anywhere.
-// (Separate from "Which train am I on?" above and checkRiding, which look
-// once and stop.)
-const RIDE_MODE_FRESH_MS = 3 * 60 * 1000; // an older fix no longer places the train
-const RIDE_MODE_ACC_M = 500;              // a vaguer fix than this is passed over
-const RIDE_MODE_OFF_M = 1500;             // further than this from the route, the rider isn't on it
-let rideModeShown = false;                // the train is drawn where the rider is
-let rideModeDrawn = 0;                    // when it last slid there (performance.now())
-let rideModeTimer = null;                 // a slide put off to keep to one a second
-const LOC_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M20 4 4 10.6l6.9 2.5L13.4 20Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
-
-function toggleRideMode(id) {
-  if (state.rideMode?.trainId === id) return stopRideMode();
-  startRideMode(id);
-}
-function startRideMode(id) {
-  const rec = state.tracked.find((r) => r.id === id && r.riding);
-  const t = rec && trackedTrain(rec);
-  if (!t) return toast(T("That train isn't reporting right now."));
-  if (!navigator.geolocation) return toast(T("This browser can't tell Trainsheet where you are, so your train can't be placed from your location."));
-  stopRideMode(); // one ride at a time
-  const m = { trainId: t.id, watchId: null, fix: null };
-  state.rideMode = m;
-  rideRouteOf(t); // traced now, not on the first fix
-  // Each callback is tied to its own watch: one stopped can't touch the next.
-  m.watchId = navigator.geolocation.watchPosition((pos) => onRideModeFix(m, pos), (err) => onRideModeError(m, err), { enableHighAccuracy: true, maximumAge: 0 });
-  rideModeRender(t.id);
-}
-function stopRideMode() {
-  const m = state.rideMode;
-  if (!m) return;
-  if (m.watchId != null) navigator.geolocation.clearWatch(m.watchId);
-  clearTimeout(rideModeTimer);
-  rideModeTimer = null;
-  state.rideMode = null;
-  state.rideRoute = null;
-  state.rideEstimate = null;
-  map.getSource("tt-you")?.setData(rideModeCollection());
-  if (rideModeShown) {
-    rideModeShown = false;
-    animateTo(); // back where its feed puts it
-  }
-  rideModeRender(m.trainId);
-}
-// The toggle shows on the ride's row in the bar and on its page.
-function rideModeRender(id) {
-  renderTracked();
-  if (state.selected === id) renderDetail();
-}
-
-function onRideModeFix(m, pos) {
-  const c = pos.coords;
-  if (state.rideMode !== m || !(c.accuracy <= RIDE_MODE_ACC_M)) return;
-  const t = state.trains.get(m.trainId);
-  if (!t) return; // rideModeCheck ends it with the next update
-  const last = m.fix, at = Date.now(); // (the time it came, not pos.timestamp: some devices' clocks are off)
-  const fix = { lat: c.latitude, lon: c.longitude, snappedLat: null, snappedLon: null, alongM: null, at, accM: c.accuracy, speedMps: null };
-  // Onto the track, then onto this train's route: its place along it.
-  const route = rideRouteOf(t);
-  const s = route && state.rail.snap([fix.lon, fix.lat], RIDE_MODE_OFF_M, t.agency);
-  if (s) {
-    const [lon, lat] = state.rail.at(s.line, s.along).point;
-    const on = rideAlong(route.path, { lat, lon }, last?.alongM ?? null);
-    if (on && meters(fix, on) <= RIDE_MODE_OFF_M) Object.assign(fix, { snappedLat: on.lat, snappedLon: on.lon, alongM: on.alongM });
-  }
-  // Speed as the device reports it, else from the last fix (along the route
-  // where both are on it).
-  const secs = last ? (at - last.at) / 1000 : 0;
-  if (Number.isFinite(c.speed)) fix.speedMps = c.speed;
-  else if (secs >= 1) fix.speedMps = (fix.alongM != null && last.alongM != null ? Math.abs(fix.alongM - last.alongM) : meters(last, fix)) / secs;
-  m.fix = fix;
-  const lateChanged = updateRideEstimate();
-  if (!last) rideModeRender(m.trainId); // "Finding you…" gives way to "Location on"
-  else if (lateChanged) renderTracked(); // (fixes come every second or so: only when what it says changes)
-  rideModeDraw(true);
-}
-function onRideModeError(m, err) {
-  if (state.rideMode !== m || err.code !== 1) return; // no fix just now: it keeps watching
-  stopRideMode();
-  toast(T("Location is off for Trainsheet. Allow it in your browser's settings to place your train from where you are."));
-}
-
-// While it's on, with every feed update and every half minute: it stops
-// when the ride is untracked, its train stops reporting, or the train has
-// left the rider's stop behind (the ride is over); a fix grown too old
-// hands the train back to its feed and fades the dot.
-function rideModeCheck() {
-  const m = state.rideMode;
-  if (!m) return;
-  const rec = state.tracked.find((r) => r.id === m.trainId && r.riding);
-  if (!rec) return stopRideMode();
-  const t = trackedTrain(rec);
-  if (!t) {
-    stopRideMode();
-    return toast(T("Stopped using your location: {train} isn't reporting.", { train: trainLabel(rec) }));
-  }
-  if (endStop(t, rec)?.status === "past") return stopRideMode();
-  updateRideEstimate(); // (the bar is drawn again right after, by both callers)
-  rideModeDraw();
-}
-
-// ---------- Ride location: how late, from where the rider is ----------
-// With each fix and every half minute, rideeta.js works out how late the
-// ride is from the rider's place on its route, and when it reaches their
-// stop. Only in this browser, like the fixes it comes from. The bar shows it
-// under the ride's line (rideEtaLines) when it's sure enough; otherwise
-// nothing changes.
-const RIDE_ETA_MIN_CONF = 0.35;     // less sure than this, it isn't shown
-const RIDE_ETA_MAX_AGE_MS = 90000;  // worked out longer ago than this (a tab asleep), it isn't either
-const RIDE_ETA_RANGE_MS = 4 * 60000; // a range this wide or wider shows as one ("6:38–6:47")
-const RIDE_ETA_ON_TIME_MIN = 2;     // within this of the timetable it's on time (it never claims better than a minute)
-
-// rideeta.js's input from the train as its feed has it now. Scheduled times
-// as delays.js reads them: the timetable's own arrival and departure where
-// the feed gives them (Amtrak, VIA), else its one scheduled time for both.
-// Predicted: when the feed has it leaving (arriving, at its last stop), so a
-// stop counts as ahead until the train has left it.
-function rideEstimateInput(t, rec, fix, now) {
-  const ms = (iso) => { const v = iso ? Date.parse(iso) : NaN; return Number.isFinite(v) ? v : null; };
-  const stops = t.stops.map((s) => ({
-    schedArr: ms(s.schArr || s.scheduled),
-    schedDep: ms(s.schDep || s.scheduled),
-    pred: ms(s.dep || s.time || s.arr),
-  }));
-  const route = state.rideRoute;
-  const along = route?.trainId === t.id && route.stopAlong?.length === t.stops.length ? route.stopAlong : null;
-  const chosen = rec.stopKey ? t.stops.findIndex((s) => s.key === rec.stopKey) : -1;
-  const destIndex = chosen >= 0 ? chosen : t.stops.length - 1;
-  // The feed's delay at the first stop it hasn't passed: like for like,
-  // arrival against arrival (departure, standing there), else its one time
-  // against its one scheduled time.
-  const s = t.stops.find((x) => x.status !== "past");
-  const gap = (a, b) => (ms(a) != null && ms(b) != null ? ms(a) - ms(b) : null);
-  const feedDelayMs = !s ? null
-    : (s.here ? gap(s.dep, s.schDep) ?? gap(s.arr, s.schArr) : gap(s.arr, s.schArr) ?? gap(s.dep, s.schDep)) ?? gap(s.time, s.scheduled);
-  return {
-    now, stops, along, destIndex, feedDelayMs,
-    fix: fix && { alongM: fix.alongM, atMs: fix.at, accM: fix.accM, speedMps: fix.speedMps },
-  };
-}
-
-// Works it out again (or clears it, with the mode off or no fix yet).
-// Returns whether what the bar shows for it has changed.
-function updateRideEstimate() {
-  const m = state.rideMode;
-  const rec = m && state.tracked.find((r) => r.id === m.trainId && r.riding);
-  const t = rec && trackedTrain(rec);
-  const before = t ? rideEtaLines(rec, t) : "";
-  state.rideEstimate = null;
-  if (t?.stops?.length && m.fix) {
-    const now = Date.now(), input = rideEstimateInput(t, rec, m.fix, now);
-    const est = estimateRide(input);
-    if (est) state.rideEstimate = { trainId: t.id, at: now, destIndex: input.destIndex, est };
-  }
-  return (t ? rideEtaLines(rec, t) : "") !== before;
-}
-
-// Under the ride's line in the bar: "About 9 min late · from your location ·
-// Arriving 6:41" (a range when it can't say closer than four minutes), and
-// at most one line on why ("Held at Alexandria"). Nothing at all when the
-// estimate is missing, old, unsure, or rests on the feed alone.
-function rideEtaLines(rec, t) {
-  const e = state.rideEstimate, est = e?.est;
-  if (!est || e.trainId !== t.id || state.rideMode?.trainId !== t.id) return "";
-  if (est.basis === "feed" || !(est.confidence >= RIDE_ETA_MIN_CONF) || Date.now() - e.at > RIDE_ETA_MAX_AGE_MS) return "";
-  const min = Math.round(est.delayMs / 60000);
-  const late = min >= RIDE_ETA_ON_TIME_MIN
-    ? (min < 60 ? T("About {n} min late", { n: min }) : T("About {h} h {m} min late", { h: Math.floor(min / 60), m: min % 60 }))
-    : min <= -RIDE_ETA_ON_TIME_MIN ? T("About {n} min early", { n: -min }) : T("On time");
-  const iso = (v) => new Date(v).toISOString();
-  const dest = est.stops.find((s) => s.index === e.destIndex), tz = t.stops[e.destIndex]?.tz;
-  const when = dest?.etaMs == null ? ""
-    : dest.hiMs - dest.loMs >= RIDE_ETA_RANGE_MS ? `${fmtTime(iso(dest.loMs), tz)}–${fmtTime(iso(dest.hiMs), tz)}`
-    : fmtTime(iso(dest.etaMs), tz);
-  const parts = [`<span class="status ${lateText(Math.max(0, min)).cls}">${esc(late)}</span>`, esc(T("from your location"))];
-  if (when) parts.push(esc(T("Arriving {time}", { time: when })));
-  const held = est.heldAtStop != null ? t.stops[est.heldAtStop]?.name : null;
-  const why = held ? T("Held at {station}", { station: held })
-    : est.reasons.includes("recovery") ? T("Some time may be made up on the way")
-    : est.reasons.includes("feed-differs") ? T("The railroad's estimate differs")
-    : "";
-  const title = esc(T("Worked out on this device from where you are and the timetable. The countdown is the railroad's."));
-  return `<span class="tb-sub tb-ride" title="${title}">${parts.join(" · ")}</span>${why ? `<span class="tb-sub tb-ride">${esc(why)}</span>` : ""}`;
-}
-
-const rideModeFresh = (fix) => !!fix && Date.now() - fix.at < RIDE_MODE_FRESH_MS;
-const rideModePlacing = () => { const fix = state.rideMode?.fix; return rideModeFresh(fix) && fix.snappedLat != null; };
-
-// Where targetOf() draws the ride while the rider's location places it: at
-// their place on its route, pointing along the route there (its feed's way
-// where the route can't say). Null when there's no fresh fix on the route.
-function rideModeTarget(t) {
-  const fix = state.rideMode.fix;
-  if (!rideModeFresh(fix) || fix.snappedLat == null) return null;
-  const route = state.rideRoute;
-  const bearing = route?.trainId === t.id && route.path ? rideBearingAt(route.path, fix.alongM) : null;
-  return { lat: fix.snappedLat, lon: fix.snappedLon, bearing: bearing ?? feedTargetOf(t).bearing ?? null };
-}
-
-// The dot and the train, after a fix (moved) or as a fix ages: the train
-// slides to the rider, at most once a second (fixes come about that often),
-// or back to its feed's spot once the fix can't place it.
-function rideModeDraw(moved = false) {
-  map.getSource("tt-you")?.setData(rideModeCollection());
-  const placing = rideModePlacing();
-  if (placing === rideModeShown && !(placing && moved)) return;
-  if (placing && rideModeShown) {
-    const wait = 1000 - (performance.now() - rideModeDrawn);
-    if (wait > 0) {
-      rideModeTimer ??= setTimeout(() => { rideModeTimer = null; rideModeDraw(true); }, wait);
-      return;
-    }
-  }
-  rideModeShown = placing;
-  rideModeDrawn = performance.now();
-  animateTo(900);
-}
-
-// The tt-you layer's one point: the rider's place on their train's route,
-// faded once it's too old to place the train. Nothing off the route.
-function rideModeCollection() {
-  const fix = state.rideMode?.fix;
-  if (fix?.snappedLat == null) return { type: "FeatureCollection", features: [] };
-  return {
-    type: "FeatureCollection",
-    features: [{ type: "Feature", geometry: { type: "Point", coordinates: [fix.snappedLon, fix.snappedLat] }, properties: { stale: !rideModeFresh(fix) } }],
-  };
-}
-
-// The train's whole route, its stops (each snapped to the track) joined
-// along the track as the selected train's line is, kept as state.rideRoute:
-// { trainId, key, path: { coords, cum, length }, stopAlong } (stopAlong:
-// meters along it at each of t.stops, null where a stop couldn't be
-// placed). Traced once per train and stop list, again when more track or
-// stations come in. Where the track doesn't join two stops within reason, a
-// straight line bridges them, so the stops after still count along. Null
-// (path null) without track or two placed stops: fixes are still kept, but
-// can't place the train.
-function rideRouteOf(t) {
-  if (!state.rail || !t?.stops?.length) return null;
-  const placed = t.stops.map((s) => state.stopPos.get(s.key) || null);
-  const key = `${t.id}|${t.stops.map((s) => s.key).join(",")}|${placed.filter(Boolean).length}|${state.rail.lines.length}`;
-  if (state.rideRoute?.key === key) return state.rideRoute.path ? state.rideRoute : null;
-  const coords = [], at = t.stops.map(() => null); // at: each stop's index in coords
-  let prev = null, prevPos = null;
-  placed.forEach((p, i) => {
-    const s = p && state.rail.snap([p.lon, p.lat], 1500, t.agency);
-    if (!s) return;
-    const here = state.rail.at(s.line, s.along).point;
-    if (prev) {
-      const leg = state.rail.route(prev, s, t.agency);
-      const legCoords = leg && leg.length < meters(prevPos, p) * 2.5 + 2000 ? leg.coords : [coords[coords.length - 1], here];
-      for (let k = 1; k < legCoords.length; k++) coords.push(legCoords[k]); // (a Path the router keeps: copied, not changed)
-    } else coords.push(here);
-    at[i] = coords.length - 1;
-    prev = s;
-    prevPos = p;
-  });
-  let path = null, stopAlong = at.map(() => null);
-  if (coords.length >= 2) {
-    const cum = [0];
-    for (let k = 1; k < coords.length; k++) cum.push(cum[k - 1] + meters({ lon: coords[k - 1][0], lat: coords[k - 1][1] }, { lon: coords[k][0], lat: coords[k][1] }));
-    path = { coords, cum, length: cum[cum.length - 1] };
-    stopAlong = at.map((k) => (k == null ? null : cum[k]));
-  }
-  state.rideRoute = { trainId: t.id, key, path, stopAlong };
-  return path ? state.rideRoute : null;
-}
-
-// A point's place on the route: the nearest point of its nearest piece,
-// { alongM, lat, lon }. Near where the last fix was, a
-// piece about as close wins over the nearest, for a route that doubles back
-// past itself (a reversal, a loop).
-function rideAlong(path, p, near = null) {
-  const { coords, cum } = path, kx = Math.cos((p.lat * Math.PI) / 180);
-  const piece = (i) => {
-    const [ax, ay] = coords[i - 1], [bx, by] = coords[i];
-    const dx = (bx - ax) * kx, dy = by - ay, px = (p.lon - ax) * kx, py = p.lat - ay;
-    const len2 = dx * dx + dy * dy;
-    const u = len2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / len2)) : 0;
-    return { i, u, d: Math.hypot(px - u * dx, py - u * dy), along: cum[i - 1] + (cum[i] - cum[i - 1]) * u };
-  };
-  let best = null;
-  for (let i = 1; i < coords.length; i++) {
-    const h = piece(i);
-    if (!best || h.d < best.d) best = h;
-  }
-  if (!best) return null;
-  if (near != null) {
-    const slack = best.d + 60 / 111320; // 60 m, in the same flat degrees
-    for (let i = 1; i < coords.length; i++) {
-      const h = piece(i);
-      if (h.d <= slack && Math.abs(h.along - near) < Math.abs(best.along - near)) best = h;
-    }
-  }
-  const [ax, ay] = coords[best.i - 1], [bx, by] = coords[best.i];
-  return { alongM: best.along, lon: ax + (bx - ax) * best.u, lat: ay + (by - ay) * best.u };
-}
-
-// Which way the route runs at a distance along it (its stops' order, so the
-// train's way), or null.
-function rideBearingAt(path, alongM) {
-  const { coords, cum } = path;
-  if (alongM == null || coords.length < 2) return null;
-  let lo = 0, hi = cum.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if (cum[mid] <= alongM) lo = mid;
-    else hi = mid;
-  }
-  // A piece of no length (two stops on one spot) says nothing: the next does.
-  while (hi < coords.length - 1 && cum[hi] === cum[lo]) hi++;
-  if (cum[hi] === cum[lo]) return null;
-  const [ax, ay] = coords[lo], [bx, by] = coords[hi];
-  return compassBearing({ lat: ay, lon: ax }, { lat: by, lon: bx });
-}
-
-// The toggle, for a ride (not a train only watched): "Use my location", or
-// once on, "Location on" with its × to stop ("Finding you…" until the first
-// fix). cls: its look in the bar or on the train's page.
-function rideModeButton(rec, cls) {
-  if (!rec.riding) return "";
-  if (state.rideMode?.trainId !== rec.id) {
-    return `<button type="button" class="${cls} ride-loc" data-ride-mode="${esc(rec.id)}" title="${esc(T("Place this train on the map from where you are. Your location stays on this device."))}">${LOC_ICON}${T("Use my location")}</button>`;
-  }
-  return `<button type="button" class="${cls} ride-loc on" data-ride-mode="${esc(rec.id)}" aria-label="${esc(T("Location on: stop using my location"))}" title="${esc(T("Stop using my location"))}">${LOC_ICON}${state.rideMode.fix ? T("Location on") : T("Finding you…")}<span class="ride-loc-x" aria-hidden="true">×</span></button>`;
-}
-
 // The bar's row opens its train's page (already open, it stays).
 function openTracked(id) {
   if (!state.trains.get(id)) return toast(T("That train isn't reporting right now."));
@@ -6353,7 +6588,6 @@ function syncLivePanel() {
 setInterval(() => {
   if (document.hidden) return;
   checkTracked();
-  rideModeCheck(); // a rider's fix ages too
   renderTracked(); // ETAs count down between feed updates
   if (state.tab === "trips" && !state.selected && !state.station && !state.railroad) renderAgencies(); // and the next trip's
 }, 30000);
@@ -6366,7 +6600,7 @@ function renderAll() {
   if (state.query.trim() || filtersOn()) scheduleResults();
   else renderResults();
   renderCredits();
-  if (state.selected || state.station || state.railroad || state.work) renderDetail();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) renderDetail();
   // A line opened before its trains loaded is traced once they have.
   if (state.railroad && focusCache.key !== `${state.railroad}|${state.line || ""}|${state.line ? lineColor(state.railroad, state.line) : AGENCIES[state.railroad].color}`) applyFocus();
 }
@@ -6386,7 +6620,7 @@ function applySelectionFilter() {
   const selected = ["==", ["get", "id"], id];
   redraw(); // the selected train alone while one is open (visible())
   map.setLayoutProperty("tt-labels", "text-variable-anchor-offset", plateOffset(selected));
-  map.setFilter("tt-labels", state.labels === "none" ? highlighted : ["any", highlighted, ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]]]);
+  map.setFilter("tt-labels", ["all", NOT_CARS, state.labels === "none" ? highlighted : ["any", highlighted, ["all", [">=", ["zoom"], 8], [">=", ["zoom"], ["get", "z"]]]]]);
   map.setLayoutProperty("tt-labels", "symbol-sort-key", ["case", highlighted, -1, ["get", "labelOrder"]]);
   for (const l of ["tt-station-ping", "tt-station-shadow", "tt-station-selected", "tt-footprint-selected"]) {
     map.setFilter(l, ["==", ["get", "id"], sid]);
@@ -6473,6 +6707,7 @@ function showDetailView(open) {
   if (open) putPanelAway(false);
   if (!open && $("view-list").hidden) pageIn($("agencies"));
   if (!open) pageKeys.delete($("train-detail")); // the next page opened comes in anew
+  histMapSoon();
   $("view-list").hidden = open;
   $("view-train").hidden = !open;
   $("follow-btn").hidden = !state.selected;
@@ -6524,11 +6759,16 @@ async function refreshPredictions(st) {
   const place = st.members.find((m) => m.agency === "mbta");
   if (!place || state.station !== st.id) return;
   try {
-    state.predictions = await mbtaPredictions(place.id);
+    const predictions = await mbtaPredictions(place.id);
+    if (state.station !== st.id) return;
+    state.predictions = predictions;
+    state.predictionsAt = Date.now();
   } catch {
+    if (state.station !== st.id) return;
     state.predictions = [];
+    state.predictionsAt = null;
   }
-  if (state.station === st.id) renderDetail();
+  renderDetail();
 }
 // A station's notices, and its NJ Transit departure board for the tracks
 // (through the relay).
@@ -6561,8 +6801,10 @@ function selectStation(id, { fly = true } = {}) {
   state.railroad = null;
   state.line = null;
   state.work = null;
+  if (state.stationBoard?.id !== id) state.stationBoard = { id, agency: "", page: 0, open: null, info: false };
   state.station = id;
   state.predictions = null;
+  state.predictionsAt = null;
   syncBack();
   setFollow(false);
   setUrlSelection();
@@ -6595,10 +6837,14 @@ function selectStation(id, { fly = true } = {}) {
 // Amtrak opened from every railroad goes back to "All railroads".
 const trail = []; // { train } | { station } | { railroad, line } | { work }
 const pageOpen = () => (state.selected ? { train: state.selected } : state.station ? { station: state.station }
-  : state.work ? { work: state.work } : state.railroad ? { railroad: state.railroad, line: state.line || null } : null);
-const samePage = (a, b) => Boolean(a && b) && a.train === b.train && a.station === b.station && a.work === b.work && a.railroad === b.railroad && (a.line || null) === (b.line || null);
+  : state.work ? { work: state.work } : state.railroad ? { railroad: state.railroad, line: state.line || null } : state.pastTrip ? { trip: state.pastTrip } : null);
+const samePage = (a, b) => Boolean(a && b) && a.trip === b.trip && a.train === b.train && a.station === b.station && a.work === b.work && a.railroad === b.railroad && (a.line || null) === (b.line || null);
 // Before a page opens: the one it's opened from goes on the trail.
 function leavePage(next) {
+  keepOnTrail(next);
+  state.pastTrip = next.trip || null;
+}
+function keepOnTrail(next) {
   if (goingBack) return;
   const from = pageOpen();
   if (!from) return void (trail.length = 0); // opened from a list: nothing before it
@@ -6616,6 +6862,7 @@ function backLabel() {
     const p = trail[i], t = p.train && state.trains.get(p.train), st = p.station && state.stations.get(p.station);
     if (t) return t.number ? T("Train {n}", { n: t.number }) : trainTitle(t);
     if (st) return st.name;
+    if (p.trip) return T("Trip");
     if (p.work && works.some((w) => w.id === p.work)) return T("Construction");
     // (Its name in full, cut short if long: Trenitalia Regionale's short
     // name is "Regionale", which is also its busiest line's.)
@@ -6643,7 +6890,9 @@ function closeDetailTo() {
   closeTrackSheet();
   // The last page on the trail that's still there (a train may have
   // finished its run since).
+  state.pastTrip = null;
   for (let back; (back = trail.pop());) {
+    if (back.trip && pastTripLegs(back.trip)) return openPastTrip(back.trip);
     if (back.train && state.trains.has(back.train)) return select(back.train, { fly: false });
     if (back.station && state.stations.has(back.station)) return selectStation(back.station, { fly: false });
     if (back.railroad && AGENCIES[back.railroad]) return openRailroad(back.railroad, { fly: false, line: back.line || null });
@@ -6683,7 +6932,7 @@ const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, fo
 // Hovering a track names the railroads that run on it.
 const RAIL_LAYERS = ["tt-rail-0", "tt-rail-1", "tt-rail-2"];
 map.on("mousemove", (e) => {
-  if (!canHover || !map.getLayer("tt-rail-0")) return;
+  if (!canHover || !map.getLayer("tt-rail-0") || hoverCars(e)) return;
   const box = [[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]];
   // A train or station under the pointer (or its callout) wins over the track.
   const over = ["tt-trains", ...STATION_LAYERS, "tt-station-selected-label"].filter((l) => map.getLayer(l));
@@ -6721,6 +6970,24 @@ map.on("mousemove", (e) => {
   popup._railHover = true;
 });
 
+// A train drawn car by car under the pointer: its card, at its front.
+// Whether there is one (or a count of folded trains).
+let overCars = false;
+function hoverCars(e) {
+  const hit = trainCars.hit(e.point);
+  if (!hit) {
+    if (overCars) leaveTrain();
+    return (overCars = false);
+  }
+  overCars = true;
+  hoverStationTo(null);
+  popup._railHover = false;
+  map.getCanvas().style.cursor = "pointer";
+  if (hit.t) showTrainCard(hit.t, map.unproject([hit.x, hit.y]));
+  else popup.remove();
+  return true;
+}
+
 const STATION_LAYERS = ["tt-stations-major", "tt-stations-minor", "tt-station-labels", "tt-footprint-fill"];
 
 // The station callout (its name in a tag above it) shows on the selected
@@ -6750,6 +7017,10 @@ map.on("click", (e) => {
     const p = map.project(f.geometry.coordinates);
     return [f, (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2];
   }).sort((a, b) => a[1] - b[1])[0]?.[0];
+  const cars = trainCars.hit(e.point, coarsePointer ? 14 : 5);
+  if (cars?.t) return select(cars.t.id);
+  // A count of trains folded together: in until each has its lane.
+  if (cars) return map.easeTo({ center: map.unproject([cars.more.x, cars.more.y]), zoom: Math.min(17, Math.max(16.4, map.getZoom() + 0.8)) });
   const train = nearest(map.queryRenderedFeatures(box, { layers: ["tt-trains", "tt-labels"].filter((l) => map.getLayer(l)) }).filter(shownAt));
   if (train) return select(train.properties.id);
   const station = map.queryRenderedFeatures(box, { layers: [...STATION_LAYERS, "tt-station-selected-label"].filter((l) => map.getLayer(l)) }).find(shownAt);
@@ -6775,23 +7046,23 @@ map.on("click", (e) => {
   // page steps back to the country's page, and the country's page, tapped
   // out of, leaves the country.
   if (ovFocus && openCountry && openCountry !== "*" && !isAway()) {
-    if (state.selected || state.station || state.railroad || state.work) return goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) return goHome();
     if (countryPageShown()) return leaveCountry({ away: true });
   }
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   putPanelAway(true);
 });
 
 function goHome() {
   trail.length = 0; // home, not the page before
-  Object.assign(state, { station: null, railroad: null, line: null, car: null, work: null });
+  Object.assign(state, { station: null, railroad: null, line: null, car: null, work: null, pastTrip: null });
   setFollow(false);
   closeDetail();
 }
 
 for (const layer of STATION_LAYERS) {
   map.on("mousemove", layer, (e) => {
-    if (map.queryRenderedFeatures(e.point, { layers: ["tt-trains"] }).some(shownAt)) return;
+    if (overCars || map.queryRenderedFeatures(e.point, { layers: ["tt-trains"] }).some(shownAt)) return;
     const f = e.features.find(shownAt);
     map.getCanvas().style.cursor = f ? "pointer" : "";
     if (canHover) hoverStationTo(f?.properties.id ?? null);
@@ -6807,8 +7078,10 @@ map.on("mousemove", "tt-trains", (e) => {
   map.getCanvas().style.cursor = f ? "pointer" : "";
   if (!canHover || !f) return;
   const t = state.trains.get(f.properties.id);
-  if (!t) return;
-  popup.setLngLat(f.geometry.coordinates);
+  if (t) showTrainCard(t, f.geometry.coordinates);
+});
+function showTrainCard(t, at) {
+  popup.setLngLat(at);
   // Redrawn only when the train or its data changes: the cars are drawings.
   const key = `${t.id}|${t.updated}|${state.units}`;
   if (popup._ttKey !== key) {
@@ -6816,7 +7089,7 @@ map.on("mousemove", "tt-trains", (e) => {
     popup.setHTML(hoverCard(t));
   }
   if (!popup.isOpen()) popup.addTo(map);
-});
+}
 
 // The card shown hovering a train on a computer: its plate and name, its
 // cars, and its next stop and whether it's on time.
@@ -6832,11 +7105,12 @@ function hoverCard(t) {
   return `<div class="t">${plate(t.number || a.short, a.color, "xs")}<span>${esc(trainTitle(t))}</span></div>
     ${where || status ? `<div class="s">${[where, status].filter(Boolean).join(" · ")}</div>` : ""}`;
 }
-map.on("mouseleave", "tt-trains", () => {
+function leaveTrain() {
   map.getCanvas().style.cursor = "";
   popup._ttKey = null;
   popup.remove();
-});
+}
+map.on("mouseleave", "tt-trains", leaveTrain);
 
 map.on("dragstart", () => state.follow && setFollow(false));
 
@@ -6850,10 +7124,10 @@ on("tracked", "click", (e) => {
   }
   const guess = e.target.closest("[data-ride-guess]");
   if (guess) return answerRideGuess(guess.dataset.rideGuess, e.target.closest("[data-ride-no]") ? "no" : e.target.closest("[data-ride-yes]") ? "yes" : "open");
-  const loc = e.target.closest("[data-ride-mode]");
-  if (loc) return toggleRideMode(loc.dataset.rideMode);
   const x = e.target.closest("[data-untrack]");
   if (x) return untrack(x.dataset.untrack);
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   const card = e.target.closest("[data-track-open]");
   if (card) openTracked(card.dataset.trackOpen);
 });
@@ -6870,7 +7144,7 @@ function openCar(fig) {
   const i = Number(fig.dataset.car);
 
   // On a line's page, the cars are its typical train's.
-  const id = state.selected || (state.line ? fleetTrain(state.railroad, state.line).id : null);
+  const id = state.selected || (state.pastTrip ? `past:${state.pastTrip}` : state.line ? fleetTrain(state.railroad, state.line).id : null);
   state.car = state.car?.id === id && state.car.i === i ? null : { id, i, page: false };
   renderDetail();
 }
@@ -6879,8 +7153,6 @@ on("train-detail", "keydown", (e) => {
   if (stationLi && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return stationLi.click(); }
   const stopLink = e.target.closest?.("[data-stop-station]");
   if (stopLink && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return openStop(stopLink); }
-  const foldRow = e.target.closest?.("[data-fold-past]");
-  if (foldRow && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); return foldRow.click(); }
   const fig = e.target.closest?.("[data-car]");
   if (fig && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openCar(fig); }
 });
@@ -6889,18 +7161,60 @@ function openStop(li) {
   selectStation(li.dataset.stopStation); // Back from it goes to the train (the trail)
 }
 on("train-detail", "click", (e) => {
+  const edit = e.target.closest("[data-trip-edit]");
+  if (edit) return loadAccount().then((a) => a?.editTrip(edit.dataset.tripEdit));
   const work = e.target.closest("[data-work]");
   if (work) return openWork(work.dataset.work);
   if (e.target.closest("[data-fold-past]")) {
-    pastOpen.add(state.selected);
-    return renderDetail();
+    pastOpen.has(state.selected) ? pastOpen.delete(state.selected) : pastOpen.add(state.selected);
+    renderDetail();
+    $("train-detail").querySelector("[data-fold-past]")?.focus({ preventScroll: true });
+    return;
   }
   const stopLink = e.target.closest("[data-stop-station]");
   if (stopLink) return openStop(stopLink);
   const view = e.target.closest("[data-station-view]");
-  if (view) { state.stationView = view.dataset.stationView; return renderDetail(); }
+  const control = view || e.target.closest("[data-board-filter], [data-board-train], [data-board-page], [data-board-info]");
+  if (control) {
+    const board = state.stationBoard;
+    const { stationView, boardFilter, boardTrain, boardPage } = control.dataset;
+    if (view || boardFilter != null) {
+      if (view) state.stationView = stationView;
+      else board.agency = boardFilter;
+      board.page = 0;
+      board.open = null;
+      board.info = false;
+    } else if (boardPage) {
+      board.page += Number(boardPage);
+      board.open = null;
+    } else if (boardTrain) board.open = board.open === boardTrain ? null : boardTrain;
+    else board.info = !board.info;
+    renderDetail();
+    const el = $("train-detail");
+    const next = el.querySelector(".dep[aria-expanded=true]");
+    if (boardPage) el.scrollTop = 0;
+    if (boardTrain && board.open) {
+      if (isPhone) setSheet("expanded");
+      next?.closest(".board-entry")?.scrollIntoView({ block: "nearest" });
+    }
+    if (e.detail === 0 && boardPage) el.querySelector("button.dep")?.focus({ preventScroll: true });
+    return;
+  }
   const fig = e.target.closest("[data-car]");
   if (fig) return openCar(fig);
+  const info = e.target.closest("[data-consist-info]");
+  if (info) {
+    const strip = info.closest(".consist").querySelector(".consist-strip");
+    const car = strip.querySelector('[aria-pressed="true"]') || [...strip.children].find((c) => c.offsetLeft + c.offsetWidth > strip.scrollLeft);
+    if (car) openCar(car);
+    return;
+  }
+  if (e.target.closest("[data-fleet-all]")) {
+    state.fleetAll = state.fleetAll === state.railroad ? null : state.railroad;
+    renderDetail();
+    $("train-detail").querySelector("[data-fleet-all]")?.focus({ preventScroll: true });
+    return;
+  }
   // A car in a railroad page's fleet: straight to its model page.
   const kind = e.target.closest("[data-fleet-car]");
   if (kind && state.railroad) {
@@ -6919,6 +7233,12 @@ on("train-detail", "click", (e) => {
   }
   const lineBtn = e.target.closest("button[data-line]");
   if (lineBtn && state.railroad) return openLine(state.railroad, lineBtn.dataset.line);
+  if (e.target.closest("[data-works-toggle]")) {
+    state.worksOpen = state.worksOpen === state.station ? null : state.station;
+    renderDetail();
+    $("train-detail").querySelector("[data-works-toggle]")?.focus({ preventScroll: true });
+    return;
+  }
   if (e.target.closest("[data-lifts-toggle]")) {
     state.liftsOpen = !state.liftsOpen;
     return renderDetail();
@@ -6947,13 +7267,16 @@ on("train-detail", "click", (e) => {
     store.set("tt-notices-collapsed", state.noticesCollapsed);
     return renderDetail();
   }
-  const loc = e.target.closest("[data-ride-mode]");
-  if (loc) return toggleRideMode(loc.dataset.rideMode);
   const track = e.target.closest("[data-track]");
   if (track) {
     const t = state.trains.get(track.dataset.track);
-    if (t) openTrackSheet(t);
-    return;
+    if (!t) return;
+    // The tracking dialog belongs to the train page. Back returns to this
+    // station with the same railroad, page and expanded train.
+    const st = state.station && state.stations.get(state.station);
+    const boardingKey = st && state.stationView === "dep" && boardStops(t).find((s) => st.keys.has(s.key))?.key;
+    if (st) select(t.id, { fly: false });
+    return openTrackSheet(t, { boardingKey });
   }
   const stop = e.target.closest("[data-untrack]");
   if (stop) return untrack(stop.dataset.untrack);
@@ -7040,7 +7363,7 @@ on("search-cancel", "click", () => {
   if (isPhone) setSheet("");
 });
 function focusSearch() {
-  if (state.selected || state.station || state.railroad || state.work) goHome();
+  if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
   if (openCountry && openCountry !== "*") closeCountryPage();
   putPanelAway(false);
   if (state.tab !== "browse") setTab("browse");
@@ -7048,7 +7371,6 @@ function focusSearch() {
   $("search").focus();
   $("search").select();
 }
-on("map-search", "click", focusSearch);
 on("search", "focus", () => { if (isPhone) setSheet("expanded"); });
 on("search", "keydown", (e) => {
   if (e.key === "Enter") {
@@ -7058,7 +7380,7 @@ on("search", "keydown", (e) => {
   if (e.key === "Escape") {
     if (!state.query && !isPhone && document.body.classList.contains("has-tabs")) {
       putPanelAway(true);
-      $("map-search")?.focus();
+      $("tabbar").querySelector('[data-tab="browse"]')?.focus();
       return;
     }
     e.target.value = "";
@@ -7108,6 +7430,9 @@ on("results", "change", (e) => {
 });
 on("results", "click", (e) => {
   if (addFound(e)) return;
+  // A railroad's name, before the row it's in.
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   const day = e.target.closest("[data-route-day]");
   if (day) {
     state.routeDay = day.dataset.routeDay === localDay() ? null : day.dataset.routeDay;
@@ -7129,8 +7454,6 @@ on("results", "click", (e) => {
     }
     return;
   }
-  const rr = e.target.closest("[data-railroad]");
-  if (rr) return openRailroad(rr.dataset.railroad);
   const ln = e.target.closest("[data-open-line]");
   if (ln) return openLine(ln.dataset.lineRailroad, ln.dataset.openLine);
   const b = e.target.closest("[data-select]");
@@ -7154,12 +7477,17 @@ on("recents", "click", (e) => {
   else openLine(id.slice(0, id.indexOf("|")), id.slice(id.indexOf("|") + 1));
 });
 
-on("agencies", "change", (e) => {
-  if (!e.target.matches("[data-history-year]")) return;
-  state.historyYear = e.target.value;
-  renderAgencies();
+on("list-top", "click", (e) => {
+  if (!e.target.closest("[data-country-back]")) return;
+  // Out of a picked country's page: out of the country.
+  if (openCountry && openCountry !== "*") return ovFocus ? leaveCountry() : closeCountryPage();
+  setOpenCountry(null);
+  return renderAgencies();
 });
 on("agencies", "click", (e) => {
+  // A railroad, or its name in a train's or a trip's row.
+  const rr = e.target.closest("[data-railroad]");
+  if (rr) return openRailroad(rr.dataset.railroad);
   // Near you: find them, track a train, or open one.
   if (e.target.closest("[data-near-locate]")) return locateNear();
   const nearTrack = e.target.closest("[data-near-track]");
@@ -7187,14 +7515,13 @@ on("agencies", "click", (e) => {
   if (taken) return account?.markTaken(taken.dataset.tripTaken);
   const trip = e.target.closest("[data-trip]");
   if (trip) return loadAccount().then((a) => a?.editTrip(trip.dataset.trip));
-  if (e.target.closest("[data-history-year]")) return;
   const histStation = e.target.closest("[data-station]");
   if (histStation) return selectStation(histStation.dataset.station);
   if (e.target.closest("[data-all-railroads]")) {
     setOpenCountry("*");
     renderAgencies();
     $("agencies").scrollTop = 0;
-    return $("agencies").querySelector(".page-top")?.scrollIntoView({ block: "nearest" });
+    return;
   }
   const country = e.target.closest("[data-country]");
   if (country) return pickCountry(country.dataset.country, { page: true });
@@ -7206,14 +7533,7 @@ on("agencies", "click", (e) => {
     store.set("tt-rr-collapsed", [...state.rrCollapsed]);
     return renderAgencies();
   }
-  if (e.target.closest("[data-country-back]")) {
-    // Out of a picked country's page: out of the country.
-    if (openCountry && openCountry !== "*") return ovFocus ? leaveCountry() : closeCountryPage();
-    setOpenCountry(null);
-    return renderAgencies();
-  }
   const toggle = e.target.closest("[data-toggle]");
-  const info = e.target.closest("[data-railroad]");
   if (toggle) {
     const id = toggle.dataset.toggle;
     state.hidden.has(id) ? state.hidden.delete(id) : state.hidden.add(id);
@@ -7222,8 +7542,6 @@ on("agencies", "click", (e) => {
     redrawStations();
     redrawRail();
     renderAll();
-  } else if (info) {
-    openRailroad(info.dataset.railroad);
   }
 });
 
@@ -7400,7 +7718,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (sheet) return toggleShortcuts(false);
     if (!$("settings-menu").hidden || typing) return; // closes the menu / clears the search
-    if (state.selected || state.station || state.railroad || state.work) goHome();
+    if (state.selected || state.station || state.railroad || state.work || state.pastTrip) goHome();
     return;
   }
   if (typing) return;
@@ -7417,7 +7735,7 @@ document.addEventListener("keydown", (e) => {
     case "?":
       return toggleShortcuts();
     case "b": case "B":
-      if (state.selected || state.station || state.railroad || state.work) closeDetail();
+      if (state.selected || state.station || state.railroad || state.work || state.pastTrip) closeDetail();
       break;
     case "f": case "F":
       if (open) $("follow-btn").click();
@@ -7509,7 +7827,7 @@ let sheetDragged = false;
   const panel = $("panel");
   let drag = null;
   panel?.addEventListener("pointerdown", (e) => {
-    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head, .page-top")) return;
+    if (!isPhone || e.button > 0 || !e.target.closest(".sheet-handle, .search-row, .detail-top, .page-head")) return;
     if (e.target.closest("input, select, textarea")) return;
     drag = { y: e.clientY, id: e.pointerId, h: panel.getBoundingClientRect().height, moving: false, samples: [] };
     sheetDragged = false;
@@ -7720,6 +8038,7 @@ function loadAccount() {
     tripsChanged() {
       trackPlanned();
       renderAgencies();
+      if (state.pastTrip) pastTripLegs(state.pastTrip) ? renderDetail() : closeDetail(); // edited, or deleted
       renderResults(); // Browse's ticks on the trains added
     },
   })).then((a) => (account = a)).catch((e) => {

@@ -253,15 +253,15 @@ html, body {
 .near-note { grid-column: 1 / -1; margin: 0; padding: 12px 14px; font-size: var(--fs-sm); color: var(--muted); }
 
 /* Lists on the detail pages: each a card of its own. */
-.rr-trains, .rr-stations, .deps, .rr-lines, .served-by, .rr-cars, .stops-scroll {
+.rr-trains, .rr-stations, .rr-lines, .served-by, .stops-scroll {
   margin: 8px 0 0;
   padding: 0;
   border-radius: var(--r-card);
   background: var(--group);
   overflow: hidden;
 }
-.rr-trains > *, .rr-stations > *, .deps > *, .rr-cars > * { position: relative; border-radius: 0; }
-.rr-trains > * + *::before, .rr-stations > * + *::before, .deps > * + *::before, .rr-cars > * + *::before {
+.rr-trains > *, .rr-stations > * { position: relative; border-radius: 0; }
+.rr-trains > * + *::before, .rr-stations > * + *::before {
   content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 0.5px; background: var(--line);
 }
 .rr-trains .result, .rr-stations .result { background: transparent; }
@@ -271,36 +271,82 @@ html, body {
 .served-by .sb-row { margin: 0 -8px; }
 .sb-lines { margin-left: 22px; }
 .stops-scroll { padding: 6px 14px; }
-/* The countdown has its own column. Only the secondary line name
- * yields space when there is a track or a long delay to show. */
-.dep { border-radius: 0; padding: 9px 12px; column-gap: 8px; }
-.dep .what { gap: 5px; line-height: 1.2; }
-.dep .title { font-size: var(--fs-md); letter-spacing: -0.02em; }
-.dep-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; color: var(--muted); font-size: var(--fs-xs); }
-.dep-meta .status-t { font-weight: 600; }
-.dep-line { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Station board. Keep times and assignment signs aligned even when the
+ * destination wraps or the railroad has not posted a track. */
+.board-info {
+  flex: none; display: grid; place-items: center; border: 0; border-radius: 50%;
+  color: var(--accent); background: var(--fill); width: 34px; height: 34px;
+}
+.board-info:hover, .board-filters button:hover { background: var(--hover); }
+.board-filters, .board-footer, .board-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.board-filters { margin: 12px 0 0; }
+.board-filters button {
+  display: inline-flex; align-items: center; gap: 5px; background: transparent;
+  border: 1px solid var(--line); border-radius: var(--r-pill); padding: 5px 10px;
+  font-size: var(--fs-xs); font-weight: 600; max-width: 100%; overflow-wrap: anywhere;
+}
+.board-filters button[aria-pressed="true"] { background: var(--text); color: var(--panel-solid); }
+.board-filters i, .dep-meta i { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.board-labels, .dep {
+  display: grid; grid-template-columns: 24% minmax(0, 1fr) 16%; gap: 6px;
+  align-items: center; overflow-wrap: anywhere; text-align: start;
+}
+.board-labels { margin: 14px 0 6px; font-size: var(--fs-xs); color: var(--muted); }
+.board-labels > :last-child { text-align: center; }
+.board-rows > *, .board-footer { border-top: 1px solid var(--line); }
+.dep { min-height: 62px; width: 100%; padding: 9px 0; border: 0; background: transparent; }
+button.dep:is(:hover, :focus-visible, [aria-expanded="true"]) .title { color: var(--accent); }
+.dep .when, .dep .what, .dep-track { display: grid; gap: 3px; line-height: 1.25; min-width: 0; }
+.dep .when, .dep-track, .board-path { font-variant-numeric: tabular-nums; }
+.dep .when strong { font-size: var(--fs-md); letter-spacing: -0.03em; }
+.dep .title { font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.02em; }
+.dep .when > span, .dep-meta, .board-preview, .board-footer { font-size: var(--fs-xs); color: var(--muted); }
+.dep-meta i { margin-inline-end: 5px; }
+.dep .status-t { font-weight: 600; }
 .dep .status-t.good { color: var(--good); }
 .dep .status-t.warn { color: var(--warn); }
 .dep .status-t.bad { color: var(--bad); }
 .dep .status-t.inferred { text-decoration: underline dotted; text-underline-offset: 2px; }
+.dep-track { justify-items: center; color: var(--muted); font-size: var(--fs-2xs); text-align: center; }
+.dep-track b {
+  min-width: 34px; max-width: 100%; background: #ffe49a; color: #38290a; font-size: var(--fs-md);
+  border-radius: var(--r-sm); padding: 4px; line-height: 1.15;
+}
+:root[data-theme="dark"] .dep-track b:not(.usual) { background: #f6cf68; }
+.dep-track b.usual { background: transparent; color: var(--muted); border: 1.5px dashed currentColor; }
+.board-preview { padding: 2px 0 14px; overflow-wrap: anywhere; }
+.board-preview p { margin: 6px 0; }
+.board-path { display: flex; margin: 14px 0; }
+.board-path > span { position: relative; flex: 1; text-align: center; padding-top: 16px; font-size: var(--fs-2xs); }
+.board-path strong { display: block; color: var(--text); font-size: var(--fs-xs); font-weight: 600; }
+.board-path > span:first-child { text-align: left; }
+.board-path > span:last-child { text-align: right; }
+.board-path > span::before, .board-path > span::after { content: ""; position: absolute; background: var(--c); }
+.board-path > span::before { inset: 4px 0 auto; height: 3px; }
+.board-path > span::after {
+  top: 0; left: calc(50% - 5px); width: 11px; height: 11px; background: var(--panel-solid);
+  border-radius: 50%; border: 2px solid var(--c);
+}
+.board-path > span.here::after { background: var(--c); }
+.board-path > span:first-child::after { left: 0; }
+.board-path > span:last-child::after { left: auto; right: 0; }
+.board-actions { margin-top: 10px; }
+.board-actions .btn { flex: 1 auto; min-height: 36px; justify-content: center; white-space: normal; }
+.board-footer { padding-top: 5px; gap: 4px 12px; }
+.board-age { margin-inline-end: auto; }
+.board-age::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--good); border-radius: 50%; }
+.board-age.stale::before { background: var(--warn); }
+.board-footer button { background: none; border: none; padding: 8px 0; color: var(--accent); font-weight: 600; }
+@media (pointer: coarse) {
+  .board-info { width: 44px; height: 44px; }
+  .board-filters button, .board-footer button, .board-actions .btn, .station-board #station-view button { min-height: 44px; }
+}
 .trk {
   min-height: 21px; padding: 2px 6px; border-radius: var(--r-xs); box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center;
   background: #121417; color: #fff; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0;
 }
 :root[data-theme="dark"] .trk { background: #f2f2f7; color: #121417; }
-/* A usual track, not yet posted: the same sign, dashed and empty. */
-:root .trk.likely { background: transparent; color: var(--muted); border: 1.5px dashed var(--faint); }
-.cd { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cd strong { font-family: var(--font-rounded); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.02em; }
-.cd strong small { font-size: var(--fs-2xs); font-weight: 600; margin-left: 1px; color: var(--muted); }
-.cd > span { font-size: var(--fs-2xs); color: var(--muted); }
-.cd.warn strong { color: var(--warn); }
-.cd.bad strong { color: var(--bad); }
-.cd.far strong { font-size: var(--fs-base); }
-.rr-cars { padding: 4px 0; }
-.rr-car { border-radius: 0; padding: 10px 12px; }
-
 /* Section headings: bold, sentence case, like an app's own sections. */
 .section-title {
   margin: 26px 0 0;
@@ -314,7 +360,7 @@ html, body {
 .rr-count, .notices-count { font-size: var(--fs-sm); font-weight: 600; line-height: 20px; padding: 0 7px; }
 .rr-count { background: var(--fill); color: var(--muted); }
 .notices-toggle .chev { color: var(--muted); }
-.rr-hint, .stops-hint { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
+.stops-hint { font-size: var(--fs-sm); color: var(--muted); margin-top: 4px; }
 
 /* ---------- Pages ---------- */
 
@@ -324,6 +370,8 @@ html, body {
    cut short rather than pushing the page's buttons off the row. */
 .back { min-width: 0; flex: 0 1 auto; }
 .back span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (as tall as the buttons beside it, on pages without them too) */
+.detail-top .back { min-height: 36px; }
 .detail-actions { flex: none; }
 
 .hero { border-bottom: 0; padding-bottom: 6px; }
@@ -342,27 +390,20 @@ html, body {
 .train-hero, .station-hero { padding-block: 0 6px; }
 .train-hero .hero-title { margin-top: 0; gap: 9px; }
 .train-hero h2, .station-title h2 { font-size: var(--fs-title); overflow-wrap: anywhere; }
-.train-hero .plate > span { font-size: var(--fs-title); padding: 1px 6px 2px; }
-.train-hero .od { margin: 0; font-size: var(--fs-base); overflow-wrap: anywhere; }
-/* The route, and at the line's other end whose train it is; under the
- * route when the two don't fit on a line. */
-.hero-route { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 14px; margin-top: 6px; }
-.hero-route .agency-name { position: relative; text-align: left; }
-.hero-route .agency-name::after { content: ""; position: absolute; inset: -8px -6px; }
-.train-hero .consist { margin-top: 6px; }
+.train-hero .od { margin-top: 6px; font-size: var(--fs-base); overflow-wrap: anywhere; }
 .train-hero .consist-strip { padding-bottom: 0; }
-.station-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 3px; }
+.station-title { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; }
+/* The symbol stands on the name's first line, as tall as its capitals. */
+.station-title h2 { flex: 1; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.station-title h2 svg { flex: none; height: 0.73em; height: 1cap; aspect-ratio: 16 / 19; color: var(--muted); }
+.station-title h2 span { min-width: 0; }
 .station-facts { margin: 0; color: var(--muted); }
-#station-view { flex: 1; margin: 0; order: -1; }
+#station-view { margin: 0; }
 #station-view button { font-weight: 600; min-height: 32px; }
-#train-detail > .train-hero + .facts, #train-detail > .station-hero + .station-board { padding-top: 3px; border-top: none; }
+#train-detail > .station-hero + .station-board { padding-top: 3px; border-top: none; }
 @media (max-width: 720px) {
   .panel:has(#view-train:not([hidden]) :is(.train-hero, .station-hero)):not(.collapsed, .expanded) {
     height: max(46vh, min(64vh, calc(396px + var(--tracked-h, 0px) + env(safe-area-inset-bottom, 0px))));
-  }
-  /* A train's: down to its card's Track. */
-  .panel:has(#view-train:not([hidden]) .train-hero):not(.collapsed, .expanded) {
-    height: max(46vh, min(64vh, calc(478px + var(--tracked-h, 0px) + env(safe-area-inset-bottom, 0px))));
   }
   .detail-top { padding-block: 1px 0; }
   #train-detail { padding-top: 8px; mask-image: linear-gradient(transparent, #000 8px, #000 calc(100% - 12px), transparent); }
@@ -370,7 +411,7 @@ html, body {
 @media (max-width: 360px) {
   .train-hero h2 { font-size: var(--fs-lg); }
   .train-hero .od, .dep .title { font-size: var(--fs-base); }
-  .dep { padding-inline: 9px; }
+  .dep .when strong { font-size: var(--fs-sm); }
 }
 
 /* Big rounded numbers, like widgets. */
@@ -419,21 +460,6 @@ html, body {
 .tracked .tc-x:hover { background: var(--hover); color: var(--text); }
 .tb-progress { position: absolute; left: 16px; right: 16px; bottom: 5px; height: 3px; border-radius: var(--r-xs); background: var(--fill); overflow: hidden; }
 .tb-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--c); transition: width var(--t-slow) ease; }
-/* Ride location: under a ride's line, a small capsule, "Use my location";
-   once on, "Location on" in the accent color, its × to stop. The same toggle
-   sits beside Tracking on the train's page (its card's last rows). */
-.tb-loc {
-  align-self: flex-start; margin-top: 4px; padding: 3px 9px; border: 0; border-radius: 999px;
-  background: var(--fill); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1.3; white-space: nowrap;
-}
-.tb-loc:hover { background: var(--hover); color: var(--text); }
-.tb-loc:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.ride-loc { display: inline-flex; align-items: center; gap: 5px; }
-.ride-loc svg { flex: none; }
-.ride-loc.on { color: var(--accent); }
-.ride-loc.on svg path { fill: currentColor; }
-.tb-loc.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.ride-loc-x { margin-left: 2px; font-size: 1.15em; line-height: 1; opacity: 0.75; }
 /* A question in the bar ("Are you on this train?", "Were you on it?"): the
    same row, with its answers under it. */
 .tb-ask { display: grid; gap: 8px; padding: 10px 10px 12px 16px; }
@@ -500,7 +526,7 @@ html, body {
    * its title in view). */
   .panel.collapsed:has(> #view-list:not([hidden])) { height: calc(96px + env(safe-area-inset-bottom, 0px) + var(--tracked-h, 0px)); }
   /* The sheet is dragged by its grabber and its top bar (app.js). */
-  .sheet-handle, .search-row, .detail-top, .page-top { touch-action: none; }
+  .sheet-handle, .search-row, .detail-top { touch-action: none; }
   .sheet-handle { cursor: grab; }
   /* The map's buttons at the top right, as in Maps, clear of the sheet at
    * every height; the scale at the top left. Fingers pinch to zoom, so the
@@ -637,47 +663,195 @@ kbd {
  * each group set off by a line ---------- */
 
 .on-board, .facts { padding: 12px 0; border-top: 0.5px solid var(--line); border-bottom: 0; }
-.on-board-title { margin: 0 0 8px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.on-board > .section-title { margin: 0 0 6px; }
 .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .chips li {
-  display: flex; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 12px; box-sizing: border-box;
-  border-radius: var(--r-md) !important; background: var(--group); font-size: var(--fs-sm); color: var(--muted);
+  display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px;
+  font-size: var(--fs-base); color: var(--muted);
   white-space: nowrap; overflow: hidden;
 }
 .chips li > span { text-overflow: ellipsis; }
 .chips li > span { overflow: hidden; color: var(--text); font-weight: 500; }
 .amenity svg { color: var(--accent); flex: none; }
 
-/* ---------- A train's card ----------
- * The next stop, the end of the ride, and Track, as rows of one card. A
- * place and how late the train is there on the left; when, on the right. */
+/* ---------- Next stop and live status ---------- */
 .facts { display: block; }
-.ft { overflow: hidden; border-radius: var(--r-card); background: var(--group); font-variant-numeric: tabular-nums; line-height: 1.2; }
-.ft-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 3px 12px; padding: 11px 14px; font-size: var(--fs-sm); color: var(--muted); }
-.ft-row > * { min-width: 0; overflow-wrap: break-word; }
-.ft-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; }
-.ft-row + *, .ft-act > * + * { box-shadow: inset 0 0.5px 0 var(--line); }
-.ft-label, .ft-st { font-weight: 600; }
-.ft-name { color: var(--text); font-size: var(--fs-lg); letter-spacing: -0.02em; }
-.ft-eta { color: var(--text); font: 700 var(--fs-lg)/1.15 var(--font-rounded); text-align: right; white-space: nowrap; }
-.ft-end :is(.ft-name, .ft-eta) { font-size: var(--fs-body); font-weight: 600; }
-.ft-time { text-align: right; white-space: nowrap; }
-.ft-time s { margin-left: 4px; opacity: 0.8; }
-.ft-st.good { color: var(--good); }
-.ft-st.warn { color: var(--warn); }
-.ft-st.bad { color: var(--bad); }
-.ft-st.inferred { text-decoration: underline dotted; text-underline-offset: 2px; }
-.ft-gps { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.ft-gps svg { color: var(--good); flex: none; }
-.ft-act > .btn {
-  display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; min-height: 42px; padding: 8px 14px;
-  border: 0; border-radius: 0; background: none; color: var(--accent); font-size: var(--fs-base); font-weight: 600; line-height: 1.2;
-  white-space: normal; overflow-wrap: anywhere;
+
+/* The railroad's color, muted (app.js, mutedColor), is one flat color from
+   the Back bar to the next stop: no gradients. (--brand-deep is for text on
+   ink.)
+   The navigation stays in place while the rest of the train scrolls. Once
+   the color has scrolled away under it, the bar lets go of it too, all at
+   once ([data-bar-plain], app.js, syncPageBar): it takes the color of what
+   is under it, the live row's and then the page's, and its buttons are as
+   on any other page.
+   A line's and a car's page have the same header (.plain-hero); a railroad's
+   and a station's share the panel and navigation. */
+.panel:has(#view-train:not([hidden]) .train-hero) {
+  --train-ink: #fff; /* 7:1 or more on any muted color */
+  --brand-rule: color-mix(in srgb, var(--train-ink) 22%, transparent);
+  --brand-fill: color-mix(in srgb, var(--train-ink) 14%, transparent);
+  --brand-deep: color-mix(in srgb, var(--train-brand) 80%, #000);
 }
-.ft-act > .btn:hover { background: var(--hover); }
-.ft-act > .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--r-card); }
-.ft-act > .tracking-btn { color: var(--good); }
-.ft-note { margin: 8px 14px 0; font-size: var(--fs-xs); color: var(--muted); }
+.panel:has(#view-train:not([hidden]) .train-hero) .sheet-handle,
+#view-train:has(.train-hero) {
+  background: var(--train-brand); transition: background-color var(--t-mid) ease;
+}
+.panel:has(#view-train[data-bar-plain]:not([hidden]) .train-hero) :is(.sheet-handle, #view-train) { background: var(--group); }
+.panel:has(#view-train[data-bar-plain="live"]:not([hidden]) .train-hero) :is(.sheet-handle, #view-train) { background: var(--bg); }
+.panel:has(#view-train:not([hidden], [data-bar-plain]) .train-hero) .sheet-handle::after { background: var(--train-ink); }
+#view-train:has(.train-hero) :is(.back, .detail-top .icon-btn) { transition: color var(--t-mid) ease, background-color var(--t-mid) ease; }
+#view-train:not([data-bar-plain]):has(.train-hero) .back { color: var(--train-ink); }
+#view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn { color: var(--train-ink); background: var(--brand-fill); }
+#view-train:not([data-bar-plain]):has(.train-hero) .detail-top .icon-btn[aria-pressed="true"] { color: var(--brand-deep); background: var(--train-ink); }
+/* Scrolled, a page's bar says which page this is (app.js, syncPageBar):
+   beside the chevron, in place of Back's label. */
+.page-bar { display: none; flex: 1; min-width: 0; margin-right: 10px; line-height: 1.2; color: var(--text); transition: color var(--t-mid) ease; }
+.page-bar > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-bar strong { font-size: var(--fs-base); font-weight: 600; letter-spacing: -0.02em; }
+.page-bar .tb-num { font-family: var(--font-rounded); font-weight: 700; }
+.page-bar .bar-sub { font-size: var(--fs-xs); font-weight: 500; color: var(--muted); }
+#view-train:not([data-bar-plain]):has(.train-hero) :is(.page-bar, .bar-sub) { color: var(--train-ink); }
+#view-train:not([data-bar-plain]) .page-bar .status { display: none; }
+[data-bar-title] .page-bar { display: block; animation: bar-in var(--t-mid) ease both; }
+[data-bar-plain] .page-bar .status { animation: bar-in var(--t-mid) ease both; }
+[data-bar-title] .back { flex: none; }
+/* (still read out: Back keeps its name) */
+[data-bar-title] .back span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+@keyframes bar-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .page-bar, .page-bar .status { animation: none !important; } }
+#train-detail:has(> .train-hero) {
+  --board-accent: color-mix(in srgb, var(--accent) 72%, var(--text));
+  /* Keep the scrolling header flush with the fixed Back bar at the top. */
+  overscroll-behavior-y: none;
+  background: var(--group); padding-top: 0;
+  /* Scrolled, what goes under the bar softens over its last few pixels. */
+  -webkit-mask-image: linear-gradient(transparent, #000 var(--bar-fade, 0px));
+  mask-image: linear-gradient(transparent, #000 var(--bar-fade, 0px));
+}
+.train-hero, .train-next {
+  margin: 0 calc(-1 * var(--s4)); padding-inline: var(--s4); color: var(--train-ink);
+}
+.train-hero { position: relative; padding-block: 8px 0; background: var(--train-brand); }
+/* Cover the exposed edge on WebKit versions that still rubber-band. */
+.train-hero::before { content: ""; position: absolute; inset: -100vh 0 100%; background: var(--train-brand); pointer-events: none; }
+/* The railroad always stands on its own line above the name, however long
+   the name is, so the name and its route stay together. */
+.train-id { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.train-id .hero-title, .train-id .agency-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.train-id .agency-name { font-size: var(--fs-sm); }
+.train-id .hero-link, .train-hero .od .arrow { color: inherit; }
+.train-id .hero-link:hover, .consist-caption .hero-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.train-id .plate { min-width: 0; max-width: 135px; box-shadow: none; color: var(--brand-deep); background: var(--train-ink); }
+.train-id .plate::before { display: none; }
+.train-id .plate > span { font: 700 var(--fs-lg)/1.2 var(--font-rounded); padding: 2px 7px; white-space: normal; }
+.train-hero .od .arrow { margin-inline: 8px; }
+.train-hero:not(:has(.consist)) { padding-bottom: 12px; }
+.train-hero .consist { gap: 0; margin: 10px calc(-1 * var(--s4)) 0; }
+.train-hero .consist-strip {
+  position: relative; flex: none; padding-inline: var(--s4); scrollbar-width: none; overscroll-behavior-x: contain;
+  border-bottom: 1px solid var(--brand-rule); user-select: none; -webkit-user-select: none;
+}
+.train-hero .consist-strip::-webkit-scrollbar { display: none; }
+.train-hero .consist .car svg { height: 49px; width: auto; }
+.train-hero .consist .car figcaption { color: inherit; }
+.train-hero .consist .car { position: relative; }
+.train-hero .consist .car::after { position: absolute; inset: auto 1px 0; margin: 0; }
+.train-hero .consist .car[aria-pressed="true"]::after { background: currentColor; }
+.train-hero :is(.car, .hero-link):focus-visible, .train-next button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.train-hero .model-card { margin: 0 var(--s4) var(--s3); color: var(--text); }
+.consist-caption {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-inline: var(--s4); font-size: var(--fs-xs);
+}
+.consist-caption button { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.consist-caption button[aria-expanded="true"] svg { transform: rotate(90deg); }
+.consist-index { position: relative; width: 42%; max-width: 145px; }
+.consist-index > div { display: flex; gap: 2px; }
+.consist-index i { flex: 1; height: 5px; border-radius: 1.5px; overflow: hidden; background: var(--brand-rule); }
+.consist-index i:first-child { border-top-left-radius: 7px; }
+.consist-index i:last-child { border-top-right-radius: 7px; }
+.consist-index i::before { content: ""; display: block; height: 100%; background: currentColor; clip-path: var(--visible); }
+.consist-index input { position: absolute; inset: 50% 0 auto; transform: translateY(-50%); width: 100%; height: 36px; margin: 0; opacity: 0; cursor: ew-resize; }
+.consist-index:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 5px; }
+.train-next {
+  position: relative; align-items: center; padding-block: 12px 16px;
+  background: var(--train-brand);
+}
+.train-next::before { content: ""; position: absolute; inset: 0 var(--s4) auto; border-top: 1px solid var(--brand-rule); }
+.next-place { flex: 1 1 130px; overflow-wrap: anywhere; font-size: var(--fs-sm); font-weight: 500; }
+.next-place strong { display: block; margin-top: 3px; font: 700 var(--fs-title)/1.1 var(--font-display); letter-spacing: -0.03em; }
+.train-next.hero-actions > .btn { min-height: 38px; padding-inline: 18px; background: var(--train-ink); color: var(--brand-deep); font-size: var(--fs-base); }
+/* Under these headers the page is the cards' own color, as under a train's:
+   its tiles take the page's gray, and its lists run edge to edge like a
+   train's stops. */
+#train-detail > .plain-hero ~ .rr-stats { margin-top: 12px; }
+.plain-hero ~ .rr-stats .rr-stat { background: var(--bg); }
+.plain-hero ~ .rr-sec .rr-trains { margin-inline: calc(-1 * var(--s4)); border-radius: 0; }
+.plain-hero ~ .rr-sec .rr-trains > * { padding-inline: var(--s4); }
+.plain-hero ~ .rr-sec .rr-trains > * + *::before { left: var(--s4); right: var(--s4); }
+.plain-hero ~ .rr-sec .train-board { --times: minmax(0, 1fr) auto; }
+.model-hero { padding-bottom: 14px; }
+.plain-hero :is(.agency-name, .model-sub, .back-link) { color: inherit; }
+.model-hero .model-art { margin-top: 12px; }
+.model-hero + .model-page > .facts:first-child { border-top: 0; }
+.train-status {
+  margin-inline: calc(-1 * var(--s4)); padding: 10px var(--s4); background: var(--bg);
+  font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere;
+}
+.train-report, .ft-speed, .ft-note { display: flex; align-items: center; gap: 5px; }
+.train-report { flex-wrap: wrap; gap: 6px 12px; }
+.train-report svg { flex: none; }
+.train-report .pill { margin-left: auto; font-size: var(--fs-xs); padding: 3px 8px; }
+.last-report { margin-top: 6px; }
+@media (pointer: coarse) {
+  .consist-caption button, .consist-index input, .train-next.hero-actions > .btn { min-height: 44px; }
+}
+
+/* ---------- A railroad's page ----------
+ * Plain: its logo has the railroad's color. How its
+ * trains are doing is one line, then its lines, then its fleet in boxes that
+ * scroll sideways (or, with See all, stand two to a row). */
+.rr-hero { gap: 14px; }
+.rr-hero .rr-tile { width: 76px; height: 76px; border-radius: 18px; }
+.rr-hero h2 { font-size: 30px; line-height: 1.05; }
+.rr-hero .agency-name { margin: 4px 0 0; font-size: var(--fs-base); font-weight: 400; color: var(--muted); }
+#train-detail > .rr-now { margin: 8px 0 0; padding: 12px 0; border-top: 0.5px solid var(--line); font-size: var(--fs-base); color: var(--muted); }
+.rr-now strong { font-weight: 600; color: var(--text); }
+.rr-now::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--faint); }
+.rr-now.good::before { background: var(--good); }
+.rr-now.warn::before { background: var(--warn); }
+.rr-now .sk { display: inline-block; width: 60%; height: 14px; vertical-align: middle; }
+/* Its lines are listed as a country's railroads are, squares and all. */
+.rr-hero ~ .rr-sec .line-mark { width: 10px; height: 10px; border-radius: 3px; }
+/* No rule along the edges of the row under the pointer. */
+.rr-lines li:is(:hover, :has(+ li:hover)) { border-bottom-color: transparent; }
+/* A list's count of trains running (app.js, runningCount), in a circle. */
+.rr-line > .sub { display: flex; align-items: center; gap: 8px; }
+.rr-line:has(> .sub .run-count) { align-items: center; }
+.run-count {
+  box-sizing: border-box; min-width: 24px; height: 24px; margin-block: -2px; padding: 0 6px; border-radius: 12px; background: var(--fill); color: var(--text);
+  font: 600 var(--fs-sm)/24px var(--font-rounded); font-variant-numeric: tabular-nums; text-align: center;
+}
+.rr-cars {
+  display: flex; gap: 10px; margin: 8px calc(-1 * var(--s4)) 0; padding: 0 var(--s4); scroll-padding-inline: var(--s4);
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none;
+}
+.rr-cars::-webkit-scrollbar { display: none; }
+.rr-cars.all { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rr-car {
+  display: flex; flex-direction: column; flex: none; width: 188px; min-width: 0; padding: 14px 12px 12px; border: 0; border-radius: var(--r-card); background: var(--group);
+  color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
+}
+.rr-cars.all .rr-car { width: auto; }
+.rr-cars.all .rr-car > span { white-space: normal; }
+.rr-car:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 5%); }
+.rr-car:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rr-car svg { display: block; width: 100%; height: 58px; color: var(--car-ink); }
+.rr-car image { filter: brightness(var(--car-logo-dim)); }
+.rr-car > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-car .title { margin-top: 10px; font-size: var(--fs-base); font-weight: 600; }
+.rr-car .sub { font-size: var(--fs-xs); color: var(--muted); }
 
 /* ---------- At the station ---------- */
 
@@ -728,8 +902,6 @@ kbd {
 /* The page scrolls as one flex column: sections keep their full height
  * rather than being squeezed to fit the panel (the crowding strip, whose
  * overflow is hidden, would otherwise shrink until its text is cut off). */
-/* The card's own edge is the line under it. */
-#train-detail > .facts + * { border-top: none; padding-top: 6px; }
 #train-detail > * { flex-shrink: 0; }
 .crowd { overflow: hidden; }
 .crowd-cars { min-width: 0; }
@@ -782,7 +954,12 @@ kbd {
 
 .rr-sec .rr-stats { margin-top: 0; }
 .rr-stat.bad strong { color: var(--bad); }
-.history-chart { display: block; width: 100%; height: auto; margin-top: 10px; overflow: visible; }
+/* On the panel itself, not in tiles, so they line up with the heading. */
+.history .rr-stat { padding: 0; border-radius: 0; background: none; }
+.history .rr-stat strong { font-size: var(--fs-lg); }
+.history .rr-stat span { display: block; font-size: var(--fs-xs); line-height: 1.3; }
+.history-note { margin: 8px 0 0; font-size: var(--fs-xs); line-height: 1.4; color: var(--muted); }
+.history-chart { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
 .history-chart .hc-base { stroke: var(--line); stroke-width: 1; }
 .history-chart .hc-mark { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 3 3; }
 .history-chart .hc-label { fill: var(--muted); font: 600 var(--fs-2xs) var(--font); }
@@ -796,6 +973,10 @@ kbd {
  * Manassas"), opening a sheet over the train's page: "Where are you
  * getting off?", the stops ahead, one chosen, and Start tracking. */
 .track-btn, .tracking-btn { display: inline-flex; align-items: center; gap: 6px; }
+.hero-actions > .btn {
+  display: inline-flex; align-items: center; min-height: 34px; padding: 6px 14px; max-width: 100%;
+  font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; white-space: normal; overflow-wrap: anywhere;
+}
 .tracking-btn { color: var(--good); }
 .track-sheet { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; border-radius: inherit; overflow: hidden; }
 /* Closed, it must take no room at all: it sits over the whole panel. */
@@ -850,6 +1031,20 @@ kbd {
 .work-note > span:not(.sb-go) { flex: 1; }
 .work-note > span > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .work-note:hover { background: color-mix(in srgb, #f5a524 18%, var(--group)); }
+/* Several at one station: one line and their count, unfolding to a row each. */
+.works { margin-top: 12px; border-radius: var(--r-card); overflow: hidden; background: color-mix(in srgb, #f5a524 12%, var(--group)); }
+.works-toggle { margin: 0; border-radius: 0; background: none; }
+.works-toggle > svg:first-child { align-self: center; margin: 0; }
+.works-toggle > span.rr-count:not(.sb-go) { flex: none; display: block; align-self: center; }
+.works-toggle .chev { align-self: center; margin: 0; color: var(--muted); transition: transform var(--t-fast); }
+.works.open .chev { transform: rotate(180deg); }
+.works ul { list-style: none; margin: 0; padding: 0; }
+.works-row { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 9px 12px 9px 38px; border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--text); text-align: left; cursor: pointer; }
+.works li { border-top: 0.5px solid var(--line); }
+.works-row > span:first-child { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.works-toggle:hover, .works-row:hover { background: color-mix(in srgb, #f5a524 8%, transparent); }
+.works :focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .works-toggle .chev { transition: none; } }
 .work-card-sub { margin-top: 4px; font-size: var(--fs-xs); color: var(--muted); }
 .work-kind { display: flex; align-items: center; gap: 6px; margin-top: var(--s3); font-size: var(--fs-xs); font-weight: 600; color: #f5a524; }
 :root:not([data-theme="dark"]) .work-kind { color: #a86a00; }
@@ -1042,15 +1237,11 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .ts-actions .btn:disabled { opacity: 0.5; cursor: default; }
 
 
-/* Likely delays: what they go by, under the stops, and on the next trip. */
-.likely-note { margin: 8px 14px 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--muted); }
-.nt-usual { font-weight: 600; }
+/* How late it usually is, on the next trip. */
+.nt-usual { font-size: var(--fs-sm); font-weight: 600; }
 .nt-usual.good { color: var(--good); }
 .nt-usual.warn { color: var(--warn); }
 .nt-usual.bad { color: var(--bad); }
-.stops:not(.line-stops) li:not(.fold) { padding-block: 8px; }
-.stops li.past .time { color: var(--faint); }
-.nt-usual { font-size: var(--fs-sm); }
 
 /* Plan a trip: from, to and the day, then the trains between them. */
 .plan { display: flex; flex-direction: column; gap: 12px; }
@@ -1103,13 +1294,12 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
   /* Under a finger, everything tappable answers over at least 44 points:
      small buttons keep their size and take the touches around them, and
      rows in a list are 44 tall. */
-  :is(.icon-btn:not(.sm), .back, .notices-toggle, .tc-x, .filter, .link-btn, .search-cancel, .menu-done) { position: relative; }
-  :is(.icon-btn:not(.sm), .back, .notices-toggle, .tc-x, .link-btn, .search-cancel, .menu-done)::after {
+  :is(.icon-btn:not(.sm), .back, .hero-actions > .btn, .notices-toggle, .tc-x, .filter, .link-btn, .search-cancel, .menu-done) { position: relative; }
+  :is(.icon-btn:not(.sm), .back, .hero-actions > .btn, .notices-toggle, .tc-x, .link-btn, .search-cancel, .menu-done)::after {
     content: ""; position: absolute; top: 50%; left: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
   }
   .filter { height: 34px; }
   .stops li { min-height: 44px; box-sizing: border-box; align-items: center; }
-  .stops li.fold { min-height: 44px; }
 }
 
 /* ---------- Phones: search's Cancel, Settings as a sheet ---------- */
@@ -1149,13 +1339,48 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
 
-/* ---------- A train's stops: the ones it has passed, folded ---------- */
-.stops li.fold { color: var(--accent); font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
-.stops li.fold::before { top: 4px; bottom: 0; background: repeating-linear-gradient(to bottom, var(--faint) 0 2px, transparent 2px 5px); }
-.stops li.fold .stop-dot { display: none; }
-.stops li.fold .time { color: var(--faint); font-size: var(--fs-body); line-height: 1; }
-.stops li.fold:hover > span:nth-child(2), .stops li.fold:focus-visible > span:nth-child(2) { text-decoration: underline; text-underline-offset: 2px; }
-.stops li.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-sm); }
+/* The timetable uses the same time columns for the labels and the stops. */
+#train-detail > .rr-sec:has([data-rr-section="stops"]) { border-top: none; }
+.train-board {
+  --times: minmax(0, 1fr) 82px;
+  margin-inline: calc(-1 * var(--s4)); padding: 0; border-radius: 0;
+}
+.train-board.two-times { --times: minmax(0, 1fr) 82px 82px; }
+.train-board.no-times { --times: minmax(0, 1fr); }
+.train-board .board-head, .train-board .stops li {
+  display: grid; grid-template-columns: var(--times); align-items: center; gap: 5px;
+  text-align: right; padding-inline: var(--s4);
+}
+.board-head { padding-block: 2px 8px; border-bottom: .5px solid var(--line); font-size: var(--fs-xs); color: var(--muted); }
+.board-head > :first-child, .train-board li > span:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+/* The passed stops' row, first in the list, in line with the stations' names. */
+.train-board .earlier {
+  display: block; width: 100%; min-height: 41px; margin: 0; padding: 0 var(--s4) 0 calc(var(--s4) + 22px);
+  border: 0; border-bottom: .5px solid var(--line); background: none; color: var(--muted);
+  font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left; cursor: pointer;
+}
+.train-board .earlier:hover { color: var(--text); }
+.train-board .earlier:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.train-board .stops { margin: 0; }
+.train-board .stops li { min-height: 41px; box-sizing: border-box; border-radius: 0; font-weight: 500; }
+.train-board .stops li + li::after { content: ""; position: absolute; inset: 0 var(--s4) auto calc(var(--s4) + 22px); border-top: .5px solid var(--line); }
+.train-board li > span:nth-child(2) { padding-left: 22px; }
+.train-board .stops li::before, .train-board .stop-dot { margin-left: var(--s4); }
+.train-board .stops:not(.tracked-leg) li:not(.past)::before { background: var(--accent); }
+.train-board .stops:not(.tracked-leg) li:not(.past) .stop-dot::before { border-color: var(--accent); }
+.train-board .stops li.next { background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--board-accent); font-weight: 600; }
+.train-board .stops li.next:not(.dest) .stop-dot::before { border: 2px solid var(--group); box-shadow: 0 0 0 2px var(--line-color); }
+.train-board .stops li.link:focus-visible { outline-offset: -2px; }
+.train-board .current { color: inherit; font-weight: 600; }
+.train-board .estimated { font-weight: 400; }
+.train-board .stops li.past, .train-board .stops li.past .current { color: var(--muted); }
+.train-board .delayed:not(.next, .past, .beyond) .current,
+.train-board li:not(.next, .past, .beyond) .estimated.late { color: var(--warn); }
+@media (max-width: 375px) {
+  .train-board.two-times { --times: minmax(0, 1fr) 71px 71px; }
+  .train-board .stops li { font-size: var(--fs-sm); }
+}
+@media (pointer: coarse) { .train-board :is(.stops li, .earlier) { min-height: 44px; } }
 
 /* ---------- One set of margins for every page ----------
  * Whatever the panel shows (a railroad, a line, a train, a station, a
@@ -1164,10 +1389,12 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
  * that one line, with Back's chevron on it too. A country's page had 32px
  * (its own padding inside the list's), every railroad 20px, My trips 18px,
  * and their Back was a lighter, smaller button 4px further in. */
-.agencies .page-top { display: flex; margin: 14px -8px 0; }
-.agencies .page-top + .country-title { margin: 16px 0 2px; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; color: var(--text); }
+/* Back, over a list that is a page of its own; gone while a search's results
+   are in the list's place. */
+#list-top[hidden], #view-list:has(> #agencies[hidden]) > #list-top { display: none; }
+.agencies .page-title { margin: 8px 0 2px; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; color: var(--text); }
 .country-page { padding: 0 0 24px; }
-.country-page > .hero { padding-top: 16px; }
+.country-page > .hero { padding-top: 8px; }
 /* A country's page is a page like a railroad's: Back at the top, no search
    field over it (app.js marks the list while one is open). */
 #view-list[data-country-page] > .search-area { display: none; }
@@ -1272,11 +1499,107 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .home-row .home-row-text .sub { font-size: var(--fs-sm); letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row:has(.sub) { padding-top: 9px; padding-bottom: 9px; }
 
-/* History: the numbers, the train ridden most, favorites, every trip. */
-.hist-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
 .rr-stat strong small { margin: 0 3px 0 2px; font-size: var(--fs-base); font-weight: 600; color: var(--muted); }
-.hist-most { margin-top: 10px; padding: 12px 14px 13px; border-radius: var(--r-xl); background: var(--group); }
-.hm-label { font-size: var(--fs-sm); color: var(--muted); }
+
+/* ---------- History ----------
+ * Cards of a rider's numbers, then every trip; the rides on the map. */
+.hist { padding-bottom: 20px; }
+.hist-years { display: flex; gap: 4px; margin: 0 -4px 12px; }
+.hist-chip { flex: none; min-height: 34px; padding: 0 13px; border: 0; border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-base); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.hist-chip:hover { color: var(--text); }
+.hist-chip[aria-pressed="true"] { background: var(--fill); color: var(--text); font-weight: 600; }
+.hist-chip span { margin-left: 5px; color: var(--muted); }
+.hist :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.hist-card { position: relative; display: block; margin: 0 0 12px; padding: 18px 18px 16px; border: 0; border-radius: var(--r-xl); color: #fff; font: inherit; text-align: left; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16); }
+.hist-card h2, .hist-card p, .hist-card dl, .hist-card dd, .hist-card h4 { margin: 0; }
+.hist-pass { background: radial-gradient(120% 90% at 0% 100%, #14796f 0%, transparent 62%), radial-gradient(90% 80% at 100% 100%, #3d6f8f 0%, transparent 60%), #06283a; }
+.hist-late { background: radial-gradient(110% 100% at 0% 0%, #b03318 0%, transparent 65%), radial-gradient(90% 90% at 100% 100%, #7a3a17 0%, transparent 65%), #4a0f12; }
+.hist-ontime { background: radial-gradient(110% 100% at 0% 0%, #1d8a4b 0%, transparent 65%), #0c3b26; }
+.hist-line { color: #2b2413; background: radial-gradient(100% 100% at 100% 0%, #fff3d6 0%, transparent 65%), radial-gradient(110% 100% at 0% 100%, #f0c987 0%, transparent 70%), #f6dfb4; }
+.hist-pass h2 { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; letter-spacing: -0.01em; }
+.hist-who { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.78); }
+/* Both rows on the same columns: Distance starts where Stations does. */
+.hist-facts { display: grid; grid-template-columns: 1.45fr 1fr 1fr; gap: 0 12px; margin-top: 18px !important; }
+.hist-facts:not(.three) .hist-fact + .hist-fact { grid-column: span 2; }
+.hist-facts.three { margin-top: 14px !important; }
+.hist-fact dt { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.78); white-space: nowrap; }
+.hist-fact dd { font-family: var(--font-rounded); font-size: 34px; font-weight: 700; line-height: 1.12; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-facts.three dd { font-size: var(--fs-title); }
+.hist-sub { font-size: var(--fs-base); opacity: 0.8; }
+/* The stub's perforation, a notch at each edge as on a punched ticket. */
+.hist-tear { position: relative; height: 18px; margin: 14px -18px 12px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.42) 50%, transparent 0) center / 10px 1.5px repeat-x; background-clip: content-box; padding: 0 18px; }
+.hist-tear::before, .hist-tear::after { content: ""; position: absolute; top: 0; width: 9px; height: 18px; background: var(--hist-behind); }
+.hist-tear::before { left: 0; border-radius: 0 9px 9px 0; }
+.hist-tear::after { right: 0; border-radius: 9px 0 0 9px; }
+.hist { --hist-behind: #ececf1; }
+:root[data-theme="dark"] .hist { --hist-behind: #161618; }
+.hist-huge { font-family: var(--font-rounded); font-size: 68px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.hist-big { font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; }
+.hist-name-big { font-family: var(--font-display); font-size: 34px; font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; }
+.hist-more { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; margin-top: 14px; padding: 0 14px; border: 0; border-radius: var(--r-md); background: color-mix(in srgb, currentColor 13%, transparent); box-shadow: inset 0 0 0 0.5px color-mix(in srgb, currentColor 26%, transparent); color: inherit; font: inherit; font-size: var(--fs-md); font-weight: 500; cursor: pointer; }
+.hist-more:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.hist-tear + .hist-more { margin-top: 0; }
+.hist-more svg { transition: transform var(--t-mid) ease; }
+.hist-more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hist-extra { padding: 14px 2px 2px; }
+.hist-extra h4 { margin: 16px 0 6px !important; font-size: var(--fs-sm); font-weight: 600; opacity: 0.8; }
+.hist-list > div { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; font-size: var(--fs-sm); }
+.hist-list dt { flex: none; opacity: 0.8; }
+.hist-list dd { text-align: right; font-weight: 600; }
+.hist-list small { display: block; font-size: var(--fs-xs); font-weight: 400; opacity: 0.8; }
+.hist-bars { margin: 0; padding: 0; list-style: none; }
+.hist-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; padding: 5px 0; font-size: var(--fs-sm); }
+.hist-bars span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-bars span + span { font-weight: 600; font-variant-numeric: tabular-nums; }
+.hist-bars i { grid-column: 1 / -1; height: 4px; border-radius: var(--r-xs); background: currentColor; opacity: 0.6; }
+.hist-months { display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: 4px; font-size: var(--fs-2xs); text-align: center; }
+.hist-months b { display: block; font-weight: 600; }
+.hist-months i { display: block; min-height: 2px; margin: 2px 0 4px; border-radius: var(--r-xs); background: rgba(255, 255, 255, 0.75); }
+.hist-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.hist-mini { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 14px 16px; background: var(--group); color: var(--text); cursor: pointer; }
+.hist-mini:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 4%); }
+.hist-mini span { font-size: var(--fs-sm); color: var(--muted); }
+.hist-mini strong { font-size: var(--fs-body); font-weight: 600; line-height: 1.25; }
+
+.hist-past { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 10px; }
+.hist-past h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-title); font-weight: 700; letter-spacing: -0.02em; }
+.hist-view { display: flex; padding: 2px; border-radius: var(--r-pill); background: var(--fill); }
+.hist-view button { display: grid; place-items: center; width: 40px; height: 32px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text); cursor: pointer; }
+.hist-view button[aria-pressed="true"] { background: var(--panel-solid); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+:root[data-theme="dark"] .hist-view button[aria-pressed="true"] { background: #636366; }
+.hist-tools { display: flex; align-items: center; gap: 6px; }
+.hist-find { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--fill); color: var(--text); cursor: pointer; }
+.hist-find[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.hist-sorts { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.hist-sorts::-webkit-scrollbar { display: none; }
+.hist-sorts .hist-chip { padding: 0 10px; font-size: var(--fs-sm); }
+.hist-input { box-sizing: border-box; width: 100%; height: 38px; margin-top: 10px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--text); font: inherit; font-size: var(--fs-md); }
+.hist-group { display: flex; align-items: baseline; justify-content: space-between; margin-top: 18px; padding-bottom: 8px; border-bottom: 0.5px solid var(--line); }
+.hist-group h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.hist-group span { font-size: var(--fs-sm); color: var(--muted); }
+.hist-row { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hist-row:hover .hist-name { color: var(--accent); }
+.hist-logo { flex: none; padding-top: 12px; }
+.hist-logo .rr-tile { width: 38px; height: 38px; border-radius: 10px; margin: 0; }
+.hist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 11px 0; border-bottom: 0.5px solid var(--line); }
+.hist-meta { display: flex; gap: 8px; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.hist-num { font-weight: 500; }
+.hist-codes { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; }
+.hist-meta time { margin-left: auto; }
+.hist-name { font-size: var(--fs-md); font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.hist-name i { font-style: normal; font-weight: 400; }
+.hist-detail { display: flex; flex-direction: column; margin-top: 3px; font-size: var(--fs-sm); color: var(--muted); }
+.hist-detail b { font-weight: 600; }
+.hist-detail .late { color: var(--bad); }
+.hist-detail .ok { color: var(--good); }
+.hist-note { font-style: italic; }
+.hist-none { color: var(--muted); }
+@media (pointer: coarse) { .hist-chip, .hist-find { min-height: 44px; } .hist-find { width: 44px; height: 44px; } .hist-view button { height: 40px; width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .hist-more svg { transition: none; } }
+/* The rides are on the map: the countries' pins make way for them. */
+body.hist-map:not(.panel-away) :is(.ov-pins, .ov-near) { display: none; }
+/* The line's usual train, drawn. */
 .hm-cars {
   display: flex; align-items: flex-end; margin: 10px 0 8px; overflow: hidden; pointer-events: none;
   -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent);
@@ -1285,8 +1608,30 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .hm-cars .car svg { display: block; height: 36px; width: auto; color: var(--car-ink); }
 .hm-cars .car image { filter: brightness(var(--car-logo-dim)); }
 .hm-cars figcaption { display: none; }
-.hm-name { font-size: var(--fs-base); font-weight: 600; }
-.hm-sub { font-size: var(--fs-sm); color: var(--muted); }
+.hist-line .hm-cars { margin: 16px -18px 14px 0; }
+.hist-line .hm-cars .car svg { height: 46px; color: #2b2413; }
+
+/* A past trip's page, and a tracked train's stops: the train page's own
+   parts, with a stop's track and weather under its name. */
+.stop-under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 4px; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); }
+.train-board .stops li:has(.stop-under) { padding-block: 9px; }
+.train-board .stops li:has(.stop-under).link:hover .stop-under { text-decoration: none; }
+.stops li.boarded ~ li.ride-from::before { background: var(--line-color); }
+.train-hero .plate + .plate { margin-left: -3px; }
+.trip-train .section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.trip-train .stops-hint { margin: 0 0 10px; }
+.trip-notes { margin: 0; font-size: var(--fs-base); line-height: 1.4; }
+.trip-notes + .trip-notes { margin-top: 4px; }
+/* The name, its circle and its times share the first line; the track and the
+   weather have the second to themselves. */
+.train-board .stops li:has(.stop-under) { align-items: start; --at: 19px; }
+.stop-under { width: max-content; max-width: calc(var(--panel-w, 372px) - 60px); flex-wrap: nowrap; white-space: nowrap; }
+.stops li:has(.stop-under) .stop-dot { top: calc(var(--at) - 11px); }
+.stops li.ride-from:has(.stop-under)::before { background: linear-gradient(var(--line), var(--line)) center top / 2px var(--at) no-repeat, linear-gradient(var(--line-color), var(--line-color)) center bottom / 3px calc(100% - var(--at)) no-repeat; }
+.stops li.dest:has(.stop-under)::before { background: linear-gradient(var(--line-color), var(--line-color)) center top / 3px var(--at) no-repeat, linear-gradient(var(--line), var(--line)) center bottom / 2px calc(100% - var(--at)) no-repeat; }
+.stops li.ride-from:first-child:has(.stop-under)::before { top: var(--at); background: var(--line-color); }
+.stops li.dest:last-child:has(.stop-under)::before { bottom: auto; height: var(--at); background: var(--line-color); }
+.stops li.ride-from:has(.stop-under) .stop-dot::before { border-color: var(--line-color); }
 
 /* Signed out: what an account gives, and the ways in. */
 .so-hero { padding: 14px 12px 2px; text-align: center; }
@@ -1377,21 +1722,6 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .mp-text span:empty { display: none; }
 .mp-go { color: var(--faint); font-size: var(--fs-lg); line-height: 1; }
 
-/* Search stays in reach while Browse is tucked away. The button focuses
- * the same field and uses the same results as the keyboard shortcut. */
-#map-search { display: none; }
-@media (min-width: 721px) {
-  body.has-tabs.panel-away #map-search {
-    position: fixed; top: 12px; left: 86px; z-index: 2; width: 340px; height: 48px;
-    display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: var(--r-card);
-    background: var(--panel); color: var(--muted); font-size: var(--fs-md); letter-spacing: -0.015em;
-    border: 0.5px solid var(--glass-edge); box-shadow: var(--shadow);
-    backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
-  }
-  #map-search kbd { margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: var(--r-xs); font: inherit; font-size: var(--fs-sm); }
-  #map-search:hover span { color: var(--text); }
-}
-
 /* ---------- The panel put away (computers) ----------
  * The page you're on chosen again, or a tap on the map itself, slides the
  * panel away under the rail, leaving the map and the rail (app.js). */
@@ -1447,21 +1777,6 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 .trip-card .jl { padding-top: 8px; border-top: 0.5px solid var(--line); }
 .journey-row .home-row-text { padding: 2px 0; }
 
-/* History: a trip with connections as a card of its own between the rows. */
-.journey-card {
-  display: block; width: 100%; box-sizing: border-box; margin: 8px 0; padding: 12px 14px 13px;
-  border: 0; border-radius: var(--r-card); background: var(--group); color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-.journey-card:hover { background: color-mix(in srgb, var(--group) 100%, var(--text) 4%); }
-.journey-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.jc-head { display: flex; flex-direction: column; min-width: 0; }
-.jc-head strong { font-size: var(--fs-base); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jc-head span { font-size: var(--fs-sm); color: var(--muted); }
-.group-title + .journey-card { margin-top: 0; }
-.journey-card + .home-row { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
-.home-row:has(+ .journey-card) { border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
-.journey-card + .home-row::before { display: none; }
-
 /* The site opens on the map, the panel put away from the first paint
  * (index.html, app.js): no flash of it before the page's script runs. */
 @media (min-width: 721px) {
@@ -1495,7 +1810,8 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 /* ---------- One mark for each kind of thing ----------
  * A railroad is a small square in its color, wherever it's listed or named
  * (a country's railroads, a station's, search, the recents); a station is a
- * ring; a line is a bar; a train is its plate. The line over a page's title
+ * ring; a line is a bar (a square in its own railroad's list of lines); a
+ * train is its plate. The line over a page's title
  * carries no mark: its color already says whose page it is. */
 
 /* ---------- Lists of trains: one column of plates ----------
@@ -1503,10 +1819,9 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
  * plate column and every row's words start on one line. Each row sized its
  * own before: under a five-digit train, a three-digit one's destination
  * began 20px further left. */
-.deps { grid-template-columns: minmax(0, 1fr) minmax(56px, auto); gap: 0 8px; }
 .rr-trains { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
-.deps > *, .rr-trains > * { grid-column: 1 / -1; }
-.deps > .dep, .rr-trains > .result { grid-template-columns: subgrid; }
+.rr-trains > * { grid-column: 1 / -1; }
+.rr-trains > .result { grid-template-columns: subgrid; }
 .rr-trains > .result > .plate { justify-self: start; }
 
 /* ---------- Search results: one line for every kind ----------
@@ -1518,7 +1833,7 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
 
 /* ---------- A page takes its railroad's colour ----------
  * The whole panel is tinted, evenly and faintly, with the colour of the
- * railroad, line or train whose page it shows (app.js, applyWash): under
+ * railroad whose page, line or train it shows (app.js, applyWash): under
  * everything on the page, with no start and no end to see. One colour whose
  * strength eases in, so going from one railroad's page to another's turns
  * the colour and doesn't cut. (It was a band across the top of the page
@@ -1545,4 +1860,4 @@ button.next-trip:hover { background: color-mix(in srgb, var(--group) 100%, var(-
  * A time or a count is in the rounded figures the tiles and countdowns
  * already use, each digit the same width, wherever it stands alone: a
  * stop's time, a departure's, a section's count. */
-.stops:not(.line-stops) .time, .cd, .rr-count, .notices-count, .tb-eta { font-family: var(--font-rounded); font-variant-numeric: tabular-nums; }
+.stops:not(.line-stops) .time, .rr-count, .notices-count, .tb-eta { font-family: var(--font-rounded); font-variant-numeric: tabular-nums; }

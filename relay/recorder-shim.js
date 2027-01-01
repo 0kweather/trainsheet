@@ -22,6 +22,23 @@ export const relays = new Map();
 const RELAY = "https://relay.trainsheet.invalid/";
 const PATIENCE_MS = 20 * 1000;
 const realFetch = globalThis.fetch.bind(globalThis);
+// An answer, body and all, or an error once it has taken too long. The timer
+// is stopped as soon as the answer is in: a Store is billed for as long as it
+// has one pending, and AbortSignal.timeout's, which can't be stopped, had
+// every read billed for 20 seconds or more, half as much again as the free
+// plan allows in a day.
+async function patientFetch(input, init) {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(new DOMException("took too long", "TimeoutError")), PATIENCE_MS);
+  try {
+    const res = await realFetch(input, { ...init, signal: late.signal });
+    const body = [101, 204, 205, 304].includes(res.status) ? null : await res.arrayBuffer();
+    const headers = new Headers(res.headers);
+    headers.delete("Content-Encoding"); // read already, so unpacked
+    headers.delete("Content-Length");
+    return new Response(body, { status: res.status, statusText: res.statusText, headers });
+  } finally { clearTimeout(timer); }
+}
 globalThis.fetch = (input, init) => {
   if (typeof input === "string") {
     // The site's files, kept at the edge for an hour ("?v=dev" is unstamped).
@@ -31,5 +48,5 @@ globalThis.fetch = (input, init) => {
       return relays.get(id)(new Request(RELAY + path));
     }
   }
-  return realFetch(input, init?.signal || init?.headers?.Upgrade ? init : { ...init, signal: AbortSignal.timeout(PATIENCE_MS) });
+  return init?.signal || init?.headers?.Upgrade ? realFetch(input, init) : patientFetch(input, init);
 };

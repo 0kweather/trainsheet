@@ -577,35 +577,6 @@ a { color: var(--accent); }
 .segmented.sm { margin: 0; padding: 2px; }
 .segmented.sm button { padding: 3px var(--s3); font-size: var(--fs-xs); }
 
-.deps { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
-
-.dep {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--s3);
-  width: 100%;
-  padding: var(--s2);
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  text-align: left;
-}
-
-button.dep:hover, button.dep:focus-visible { background: var(--hover); outline: none; }
-/* Links in lists (a station's trains, a train's stops) underline softly on hover. */
-button.dep:hover .what .title, button.dep:focus-visible .what .title {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-  text-underline-offset: 2px;
-}
-.dep .when { display: flex; flex-direction: column; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.dep .when strong { font-size: var(--fs-md); font-weight: 700; }
-.dep .when span { font-size: var(--fs-xs); color: var(--muted); }
-.dep .what { display: flex; flex-direction: column; min-width: 0; }
-.dep .what .title { font-weight: 600; overflow-wrap: anywhere; }
-.deps .empty { padding: var(--s3) var(--s2); }
-
 /* ---------- Detail ---------- */
 
 .detail-top {
@@ -696,7 +667,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .link-btn { padding: 0; margin-top: var(--s2); border: 0; background: none; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--accent); cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }
 .back-link { margin: 0 0 var(--s3); }
-.model-page h2 { margin: var(--s3) 0 2px; font-size: var(--fs-lg); }
 .model-sub { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .model-art { overflow: hidden; color: var(--car-ink); }
 .model-art svg { display: block; max-width: 100%; height: auto; }
@@ -757,6 +727,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero .od .arrow { color: var(--faint); margin: 0 var(--s1); }
 
 /* Railroad and tracking controls below the next stop. */
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
 
 /* Number plate: the train's number on a white sign, railroad color on top. */
 .plate {
@@ -1027,43 +998,46 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
   position: absolute;
   left: 0;
   top: 0;
-  display: grid;
-  gap: 2px;
-  width: 108px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
   box-sizing: border-box;
-  padding: 6px 8px 7px;
+  padding: 0 4px 0 10px;
   background: var(--panel-solid);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow);
+  border: 0;
+  border-radius: var(--r-pill);
+  box-shadow: 0 0 0 0.5px var(--line), 0 1px 4px rgba(0, 0, 0, 0.14);
   font: inherit;
-  text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
 }
 .ov-pin[hidden] { display: none; }
-.ov-pin:hover { border-color: var(--accent); }
+.ov-pin:hover { box-shadow: 0 0 0 1px var(--accent), 0 1px 4px rgba(0, 0, 0, 0.14); }
 .ov-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ov-name { font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-count { font-size: var(--fs-xs); color: var(--muted); line-height: 1.3; }
-.ov-live { font-size: var(--fs-2xs); font-weight: 600; color: var(--good); line-height: 1.2; }
-.ov-pin:not(.compact) { min-width: max-content; grid-template-columns: minmax(0, 1fr); }
-.ov-stripe { display: flex; gap: 1px; height: 5px; margin-top: 3px; border-radius: var(--r-xs); overflow: hidden; }
-.ov-stripe span { min-width: 2px; }
-/* Where a full pin won't fit: its name and stripe only. */
-/* Sized by its trains (overview.js): the busiest countries larger, the
-   smallest a little smaller. */
-.ov-pin.lg { width: 132px; padding: 8px 10px 9px; }
-.ov-pin.lg .ov-name { font-size: var(--fs-md); }
-.ov-pin.lg .ov-count { font-size: var(--fs-sm); }
-.ov-pin.lg .ov-stripe { height: 6px; }
-.ov-pin.sm { width: 96px; padding: 5px 7px 6px; }
-.ov-pin.sm .ov-name { font-size: var(--fs-xs); }
-.ov-pin.compact { width: auto; max-width: 108px; padding: 4px 7px 5px; }
+/* Some of its railroads are tracked live. */
+.ov-live { width: 7px; height: 7px; margin-right: -2px; border-radius: 50%; background: var(--good); flex: none; }
+.ov-name { font-size: var(--fs-sm); font-weight: 600; }
+.ov-count {
+  min-width: 22px;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* Its name alone: no timetable to count from, or no room for the count. */
+.ov-pin.compact, .ov-pin:not(:has(.ov-count)) { padding-right: 10px; }
+.ov-pin.compact { height: 24px; padding-left: 9px; padding-right: 9px; }
 .ov-pin.compact .ov-name { font-size: var(--fs-xs); }
-.ov-pin.compact :is(.ov-count, .ov-live) { display: none; }
-.ov-pin.compact .ov-stripe { margin-top: 1px; height: 4px; }
+.ov-pin.compact .ov-count { display: none; }
 
 /* A country's page in the panel (app.js countryPageHtml), built as a
    railroad's page is: its name, stat tiles and plain sections. */
@@ -1175,14 +1149,6 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-lines .sub { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .rr-trains, .rr-stations { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
 .rr-trains > .sub { margin: var(--s1) var(--s2); font-size: var(--fs-sm); color: var(--muted); }
-.rr-hint { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--muted); flex: none; }
-.rr-cars { display: grid; gap: 2px; margin: var(--s2) calc(-1 * var(--s2)) 0; flex: none; }
-.rr-car { display: flex; align-items: center; gap: var(--s3); padding: var(--s2); border: 0; border-radius: var(--r-md); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.rr-car:hover, .rr-car:focus-visible { background: var(--hover); outline: none; }
-.rr-car svg { flex: none; width: 128px; height: auto; color: var(--car-ink); }
-.rr-car image { filter: brightness(var(--car-logo-dim)); }
-.rr-car .title { font-weight: 600; }
-.rr-car .sub { font-size: var(--fs-xs); color: var(--muted); }
 .rr-sec { flex: none; }
 .rr-count { min-width: 16px; padding: 0 5px; border-radius: var(--r-pill); background: var(--hover); color: var(--muted); text-align: center; line-height: 16px; }
 .rr-sec.collapsed .chev { transform: rotate(-90deg); }
@@ -1192,7 +1158,7 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .rr-icon::before { content: ""; width: 14px; height: 14px; border-radius: var(--r-xs); background: var(--c); }
 .result .count { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* A line's stations on its page: dots on a line in its color. */
+/* A coming train's stops: dots on a line in its line's color. */
 .line-stops li::before { left: 4.5px; width: 3px; background: var(--line-color); }
 .line-stops .stop-dot::before { border-color: var(--line-color); }
 .line-stops li:first-child .stop-dot::before, .line-stops li:last-child .stop-dot::before { background: var(--line-color); }
@@ -1214,10 +1180,11 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .sb-toggle .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; align-self: flex-start; margin-top: 5px; }
 .sb-toggle .sub { color: var(--muted); font-size: var(--fs-xs); }
 /* Like the section headings': pointing right when folded, down when open. */
-.sb-toggle .chev { flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform var(--t-fast); }
-.sb.open .sb-toggle .chev { transform: none; }
+.sb-fold { flex: none; align-self: stretch; display: grid; place-items: center; width: 44px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; }
+.sb-fold .chev { color: var(--muted); transform: rotate(-90deg); transition: transform var(--t-fast); }
+.sb.open .sb-fold .chev { transform: none; }
 .sb-go { flex: none; color: var(--muted); font-size: var(--fs-md); }
-.sb-toggle:hover, .sb-toggle:focus-visible { background: var(--hover); outline: none; }
+.sb-toggle:hover, .sb-toggle:focus-visible, .sb-fold:hover, .sb-fold:focus-visible { background: var(--hover); outline: none; }
 .sb-lines { list-style: none; margin: 0 0 var(--s2) 22px; padding: 0; }
 .sb-lines li + li { border-top: 1px solid var(--line); }
 
@@ -1225,6 +1192,10 @@ button.dep:hover .what .title, button.dep:focus-visible .what .title {
 .hero-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
 .hero-link { transition: color var(--t-fast) ease; }
 .hero-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+/* A railroad's name in a sentence or a list's row, opening its page. */
+.rr-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.rr-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.rr-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* On hover the title takes its line's color and its arrow slides along. */
 .hero-link:hover { color: var(--hc, inherit); }
 .agency-name.hero-link:hover { opacity: 0.8; }
