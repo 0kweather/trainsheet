@@ -7,6 +7,7 @@ import { NETWORKS, networkColor } from "./networks.js?v=dev";
 import { trainNotices, stationNotices } from "./notices.js?v=dev";
 import { loadDisruptions, aboutLine, loadWorks } from "./disruptions.js?v=dev";
 import { inferDelay } from "./delays.js?v=dev";
+import { rideLate, rideAt, wantsLookup, lookUp } from "./lateness.js?v=dev";
 import { consistOf, consistHtml, carSvg, modelIds, fleetSamples, onCars, loadCars, pluginFacts, carLengths } from "./consist.js?v=dev";
 import { TrainCars } from "./traincars.js?v=dev";
 import { stationLifts } from "./lifts.js?v=dev";
@@ -3119,13 +3120,48 @@ const histCode = (key) => {
   const s = key && state.stations.get(state.stationOfKey?.get(key));
   return s?.members.find((m) => m.key === key)?.code || "";
 };
-const histMs = (r) => { const ms = Date.parse(r.arrive_at) - Date.parse(r.depart_at); return ms > 0 && ms < 4 * 86400000 ? ms : 0; };
-// How late a ride left ("from") or got in ("to"), in minutes: for the rides
-// tracked on trains whose railroad says when they were due (js/account.js,
-// logRide). Null for the rest.
-function rideLate(r, end) {
-  const min = Math.round((Date.parse(end === "from" ? r.depart_at : r.arrive_at) - Date.parse(r.ride?.[end]?.due)) / 60000);
-  return Number.isFinite(min) ? min : null;
+const histMs = (r) => { const ms = rideAt(r, "to") - rideAt(r, "from"); return ms > 0 && ms < 4 * 86400000 ? ms : 0; };
+// How late a ride left or got in (rideLate, js/lateness.js) is known for
+// those tracked on trains whose railroad says when they were due
+// (js/account.js, logRide), and looked up here for the rest: once a trip, in
+// the relay's recorded delays, when History or the trip's page is open.
+const LOOKUP_AGAIN_MS = 15 * 60000; // one not recorded yet is asked about again
+const lookedAt = new Map(); // trip, as last changed -> when it was last asked about
+const lookedKey = (r) => `${r.id}|${r.updated_at}`;
+let looking = false;
+async function lookUpLateness() {
+  if (!RELAY || looking || !account?.user) return;
+  const list = (account.taken() || []).filter((r) => wantsLookup(r) && !(Date.now() - lookedAt.get(lookedKey(r)) < LOOKUP_AGAIN_MS));
+  if (!list.length) return;
+  looking = true;
+  const records = new Map(); // "railroad/train" -> its record, once for all its trips
+  const delays = (agency, key) => {
+    const path = `${agency}/${encodeURIComponent(key)}`;
+    if (!records.has(path)) records.set(path, fetch(`${RELAY.replace(/\/$/, "")}/delays/${path}`).then((r) => {
+      if (r.ok) return r.json();
+      if (r.status === 404) return null; // a railroad it doesn't record
+      throw new Error(`HTTP ${r.status}`);
+    }));
+    return records.get(path);
+  };
+  let saved = 0, failed = 0;
+  for (const r of list) {
+    lookedAt.set(lookedKey(r), Date.now());
+    try {
+      const ride = await lookUp(r, {
+        timetable: () => loadSchedule(r.agency), delays: (key) => delays(r.agency, key), tz: AGENCIES[r.agency]?.tz || "America/New_York",
+        tzOf: (sid) => stationFor(r.agency, sid)?.members.find((m) => m.agency === r.agency && m.id === sid)?.tz,
+      });
+      if (ride && await account.saveLookup(r, ride)) saved++;
+    } catch (err) {
+      console.warn("Trainsheet: couldn't look up how late a past trip was", err);
+      if (++failed === 3) break; // the relay or the account is out of reach
+    }
+  }
+  looking = false;
+  if (!saved) return;
+  if (state.tab === "history") renderAgencies();
+  if (state.pastTrip) renderDetail();
 }
 const histLate = (legs) => rideLate(legs[legs.length - 1], "to"); // a trip's: how late it got to where it was going
 const histTrain = (r) => ({ id: `past:${r.id}`, agency: r.agency, route: r.route || undefined, number: r.number || undefined });
@@ -3209,10 +3245,10 @@ function histPassCard(s, since) {
 function histDelayCard(s) {
   const n = s.known.length, onTime = n - s.late.length;
   if (!n) return "";
-  if (!s.lost) return `<section class="hist-card hist-ontime"><div class="hist-huge">${n}</div><p class="hist-big">${esc(Tn(n, "tracked trip, on time", "tracked trips, all on time"))}</p></section>`;
+  if (!s.lost) return `<section class="hist-card hist-ontime"><div class="hist-huge">${n}</div><p class="hist-big">${esc(Tn(n, "timed trip, on time", "timed trips, all on time"))}</p></section>`;
   const hours = s.lost >= 60, num = hours ? Math.round(s.lost / 60) : s.lost;
   const more = hist.open.has("delays") ? `<div class="hist-extra">
-      <dl class="hist-list">${histItem(T("On time"), `${Math.round((onTime / n) * 100)}%`, T("{k} of {n} tracked trips", { k: onTime, n }))}</dl>
+      <dl class="hist-list">${histItem(T("On time"), `${Math.round((onTime / n) * 100)}%`, T("{k} of {n} timed trips", { k: onTime, n }))}</dl>
       <h4>${T("Longest delays")}</h4>${histBars([...s.late].sort((x, y) => histLate(y) - histLate(x)).slice(0, 5).map((j) => [histTitle(j), histLate(j), fmtSpan(histLate(j) * 60000)]))}
     </div>` : "";
   return `<section class="hist-card hist-late">
@@ -3257,7 +3293,7 @@ function histRow(legs) {
   const line = legs.length > 1 ? Tn(legs.length, "1 train", "{n} trains") : `${a.short || a.name} ${r.number || ""}`.trim();
   let detail = "";
   if (hist.detail) {
-    const dep = Date.parse(r.depart_at), arr = Date.parse(last.arrive_at), late = histLate(legs);
+    const dep = rideAt(r, "from"), arr = rideAt(last, "to"), late = histLate(legs);
     const when = [[histClock(dep, histTz(r, "from")), histClock(arr, histTz(last, "to"))].filter(Boolean).join(" – "), arr > dep ? fmtSpan(arr - dep) : ""].filter(Boolean).map(esc);
     if (late != null) when.push(`<b class="${late >= LATE_MIN ? "late" : "ok"}">${esc(lateText(late).text)}</b>`);
     const notes = [...new Set(legs.map((l) => l.notes).filter(Boolean))].join(" · ");
@@ -3297,6 +3333,7 @@ function historyHtml() {
     histAsked.add(agency);
     needData(agency)?.then(() => { if (state.tab === "history") renderAgencies(); });
   }
+  lookUpLateness();
   const s = histStats(list), first = list.reduce((d, r) => (r.service_date < d ? r.service_date : d), "9999");
   const since = state.historyYear ? "" : T("riding since {month}", { month: histDay(first, { month: "long", year: "numeric" }) });
   const chips = Object.entries(HIST_SORTS).map(([k, label]) => `<button type="button" class="hist-chip" data-hist-sort="${k}" aria-pressed="${hist.sort === k}">${T(label)}${hist.sort === k ? `<span aria-hidden="true">${hist.dir > 0 ? "↓" : "↑"}</span>` : ""}</button>`).join("");
@@ -3483,11 +3520,12 @@ function openPastTrip(id) {
 function rideBoard(r) {
   const known = ["from", "to"].some((end) => rideLate(r, end) != null);
   const row = (end) => {
-    const from = end === "from", key = r[`${end}_key`], name = r[`${end}_name`], at = Date.parse(from ? r.depart_at : r.arrive_at);
+    const from = end === "from", key = r[`${end}_key`], name = r[`${end}_name`], at = rideAt(r, end);
     if (!name) return "";
-    const late = rideLate(r, end), sid = stationOfTrip(key, name, r.agency), tz = histTz(r, end);
+    // Only the other end's lateness found: this one's time is the planned one.
+    const late = rideLate(r, end), planned = known && late == null && r.ride?.looked && r.source !== "tracked", sid = stationOfTrip(key, name, r.agency), tz = histTz(r, end);
     const link = state.stations.has(sid) ? ` data-stop-station="${esc(sid)}" role="button" tabindex="0" title="${esc(T("{name} station", { name: histName(name) }))}"` : "";
-    return `<li class="${from ? "ride-from" : "dest"}${late >= LATE_MIN ? " delayed" : ""}${link ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(histName(name))}${stopUnder(r.ride?.[end]?.track, weatherAt(tripPlace(key, name, r.agency), at))}</span><span class="time current">${esc(histClock(at, tz)) || "—"}</span>${known ? `<span class="time estimated">${late == null ? "" : esc(histClock(Date.parse(r.ride[end].due), tz))}</span>` : ""}</li>`;
+    return `<li class="${from ? "ride-from" : "dest"}${late >= LATE_MIN ? " delayed" : ""}${link ? " link" : ""}"${link}><span class="stop-dot" aria-hidden="true"></span><span>${esc(histName(name))}${stopUnder(r.ride?.[end]?.track, weatherAt(tripPlace(key, name, r.agency), at))}</span><span class="time current">${(!planned && esc(histClock(at, tz))) || "—"}</span>${known ? `<span class="time estimated">${planned ? esc(histClock(at, tz)) : late == null ? "" : esc(histClock(Date.parse(r.ride[end].due), tz))}</span>` : ""}</li>`;
   };
   const rows = row("from") + row("to");
   return rows && `<div class="stops-scroll train-board${known ? " two-times" : ""}">
@@ -3508,6 +3546,7 @@ function lineRides(r) {
 function renderPastTrip() {
   const legs = pastTripLegs(state.pastTrip), el = $("train-detail");
   if (!legs) return;
+  lookUpLateness();
   const r = legs[0], last = legs[legs.length - 1], a = histRr(r.agency), t = histTrain(r), one = legs.length === 1;
   if (state.car?.page && state.car.id === t.id) return renderModelPage(t, el);
   const top = el.scrollTop, shown = el.querySelector(".train-hero .consist-strip"), left = shown?.scrollLeft || 0;
@@ -3523,19 +3562,19 @@ function renderPastTrip() {
       ${from || to ? `<p class="od">${esc(from)}${from && to ? `<span class="arrow">→</span>` : ""}${to ? `<strong>${esc(to)}</strong>` : ""}</p>` : ""}
       ${one ? consistSection(t) : ""}
     </div>`;
-  const far = legs.reduce((m, x) => m + tripMeters(x), 0), took = Date.parse(last.arrive_at) - Date.parse(r.depart_at);
+  const far = legs.reduce((m, x) => m + tripMeters(x), 0), took = rideAt(last, "to") - rideAt(r, "from");
   const day = histDay(r.service_date, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
   const sums = [took > 0 ? fmtSpan(took) : "", far ? histDist(far) : ""].filter(Boolean).join(" · ");
   const facts = `<div class="train-next hero-actions">
       <div class="next-place">${sums ? `<span>${esc(day)}</span><strong>${esc(sums)}</strong>` : `<strong>${esc(day)}</strong>`}</div>
       <button type="button" class="btn primary small" data-trip-edit="${esc(r.id)}">${T("Edit")}</button>
     </div>`;
-  const arrived = histClock(Date.parse(last.arrive_at), histTz(last, "to")), late = lateText(histLate(legs));
-  const status = arrived ? `<div class="train-status"><div class="train-report"><span class="ft-note">${esc(T("Arrived {time}", { time: arrived }))}</span>${late.text ? `<span class="pill ${late.cls}">${esc(late.text)}</span>` : ""}</div></div>` : "";
+  const arrived = histClock(rideAt(last, "to"), histTz(last, "to")), late = lateText(histLate(legs));
+  const status = arrived || late.text ? `<div class="train-status"><div class="train-report">${arrived ? `<span class="ft-note">${esc(T("Arrived {time}", { time: arrived }))}</span>` : ""}${late.text ? `<span class="pill ${late.cls}">${esc(late.text)}</span>` : ""}</div></div>` : "";
   const boards = legs.map((x, i) => {
     const board = rideBoard(x);
     if (one) return board && rrSection("stops", T("Your ride"), null, board);
-    const wait = i ? Date.parse(x.depart_at) - Date.parse(legs[i - 1].arrive_at) : 0;
+    const wait = i ? rideAt(x, "from") - rideAt(legs[i - 1], "to") : 0;
     return `<section class="rr-sec trip-train">${wait > 0 ? `<p class="stops-hint">${esc(T("{time} between trains", { time: fmtSpan(wait) }))}</p>` : ""}<h3 class="section-title">${x.number ? plate(x.number, histRr(x.agency).color, "xs") : ""} ${esc(x.route || histRr(x.agency).name)}</h3>${board}</section>`;
   });
   const notes = [...new Set(legs.map((x) => x.notes).filter(Boolean))];
@@ -3557,7 +3596,7 @@ function tripRowHome(r) {
   const month = dateFormat({ month: "short", timeZone: "UTC" }).format(d), day = d.getUTCDate();
   const leg = [r.from_name, r.to_name].filter(Boolean).join(" → ");
   const past = r.status !== "planned";
-  const took = Date.parse(r.arrive_at) - Date.parse(r.depart_at);
+  const took = rideAt(r, "to") - rideAt(r, "from");
   const when = past ? [tripDate(r.service_date), took > 0 && took < 4 * 86400000 ? fmtSpan(took) : ""].filter(Boolean).join(" · ")
     : [tripTime(r.depart_at, r.from_key, r.agency), r.service_date.slice(0, 4) !== String(new Date().getFullYear()) ? r.service_date.slice(0, 4) : ""].filter(Boolean).join(" · ");
   return `<button type="button" class="home-row trip-row" data-trip="${esc(r.id)}">

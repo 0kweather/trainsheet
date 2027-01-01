@@ -650,9 +650,9 @@ export default {
   "minutes lost to delays": "minutes perdues en retards",
   "ridden": "parcourus",
   "riding since {month}": "à bord depuis {month}",
-  "tracked trip, on time": "voyage suivi, à l’heure",
-  "tracked trips, all on time": "voyages suivis, tous à l’heure",
+  "timed trip, on time": "voyage chronométré, à l’heure",
+  "timed trips, all on time": "voyages chronométrés, tous à l’heure",
   "{from} to {to}": "{from} → {to}",
-  "{k} of {n} tracked trips": "{k} de vos {n} voyages suivis",
+  "{k} of {n} timed trips": "{k} de vos {n} voyages chronométrés",
   "{time} between trains": "{time} entre les trains",
 };

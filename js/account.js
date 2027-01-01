@@ -11,6 +11,7 @@
 
 import { t as T, tn as Tn, dateFormat } from "./i18n.js?v=dev";
 import { fold } from "./stations.js?v=dev";
+import { rideAfterEdit } from "./lateness.js?v=dev";
 
 const CONFIG = window.TRAINSHEET_ACCOUNTS || {};
 // localStorage "tt-accounts-lib" overrides the library's address, for testing.
@@ -815,6 +816,8 @@ function onSubmit(e) {
       if (journey || editing?.some((r) => r.journey)) for (const l of legs) l.row.journey = journey;
       try {
         for (const { id, row } of legs) {
+          const ride = id ? rideAfterEdit(editing?.find((r) => r.id === id), row) : undefined;
+          if (ride !== undefined) row.ride = ride;
           const { error } = id ? await sb.from("trips").update(row).eq("id", id) : await sb.from("trips").insert(row);
           if (error) throw error;
         }
@@ -885,6 +888,15 @@ const api = {
     view = "form";
     notice = "";
     openSheet();
+  },
+  // A past trip's lateness, looked up (js/lateness.js): kept with it, unless
+  // the trip has changed meanwhile. True once it's kept.
+  async saveLookup(r, ride) {
+    const { data, error } = await sb.from("trips").update({ ride }).eq("id", r.id).eq("updated_at", r.updated_at).select("*");
+    if (error) throw error;
+    const i = data.length ? (trips || []).findIndex((x) => x.id === r.id) : -1;
+    if (i >= 0) trips[i] = data[0];
+    return i >= 0;
   },
   // Taken: the trip, every train of it.
   async markTaken(id) {
